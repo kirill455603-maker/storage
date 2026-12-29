@@ -23,6 +23,7 @@ func _run() -> void:
 		movement, invalid_drop, reserve_capacity, topology, exact_group,
 		consistent_dispatch, restart, full_shift, input_events,
 		campaign_playthrough, saved_game, recovery, shift_menu,
+		dock_rules, hint_playthrough, undo_and_records, old_save, rewarded_ads, help_and_controls,
 	]
 	for test in cases:
 		var before := failures
@@ -358,4 +359,126 @@ func shift_menu() -> bool:
 	check(view.shift.completed == 0 and view.campaign.cleared == 1, "replay via menu")
 	view.free()
 	cleanup(path)
+	return true
+
+
+func dock_rules() -> bool:
+	var g := Shift.new(2)
+	g.board = cells({1: S, 2: S, 3: S, 4: B})
+	check(Shift.find_group(g.board, g.order()).size() == 4, "ordinary order would match")
+	check(g.move(4, 9) and not g.send(), "cannot bypass loading dock")
+	check(g.move(9, 0) and g.send() and g.dock() == 1, "dock moves on dispatch")
+	g = Shift.new(4)
+	g.board = cells({0: B, 5: S, 6: S, 7: S, 10: C})
+	check(g.move(10, HOLD) and g.move(HOLD, 10) and not g.send(), "wrong item at marked dock")
+	check(g.move(0, HOLD) and g.move(5, 0) and g.move(HOLD, 5) and g.send(), "dock item matches")
+	return true
+
+
+func hint_playthrough() -> bool:
+	for i in Campaign.COUNT:
+		var g := Shift.new(i)
+		for j in 5:
+			for n in 80:
+				if not g.selected.is_empty():
+					break
+				var next := g.suggest()
+				if next.size() != 2 or not g.move(next[0], next[1]):
+					printerr("Invalid hint ", next, " shift=", i + 1, " order=", j + 1)
+					return false
+			check(g.suggest().is_empty() and g.send(), "follow hints to delivery")
+		check(g.finished(), "hints complete shift %d" % (i + 1))
+	return true
+
+
+func undo_and_records() -> bool:
+	var game := Campaign.new()
+	var g := game.active
+	var original := game.snapshot()
+	check(g.move(IN, HOLD) and g.undo() and game.snapshot() == original, "undo intake")
+	check(g.move(6, HOLD) and g.undo() and game.snapshot() == original, "undo board to reserve")
+	check(g.move(IN, 5) and game.send() and not g.undo(), "no undo after shipping")
+	for j in 4:
+		if not arrange(g) or not game.send():
+			return false
+	var record := game.best[0]
+	check(record >= 2 and game.preview_count() == 1, "achievement and preview")
+	g.reset()
+	g.hints = 1
+	for j in 5:
+		if not arrange(g) or not game.send():
+			return false
+	check(game.best[0] == record, "keep personal best")
+	check(game.select(1), "select second")
+	for j in 5:
+		if not arrange(game.active) or not game.send():
+			return false
+	check(game.active.undo_limit == 2, "undo upgraded")
+	return true
+
+
+func old_save() -> bool:
+	var game := Campaign.new()
+	check(game.active.move(IN, 5) and game.send() and game.active.move(IN, HOLD), "prepare v1")
+	var old := game.snapshot()
+	old.version = 1
+	old.erase("best")
+	old.erase("gold_theme")
+	old.shifts[0].erase("moves")
+	old.shifts[0].erase("hints")
+	var copy := Campaign.new()
+	check(copy.restore(JSON.parse_string(JSON.stringify(old))), "migrate from 0.2.0")
+	check(copy.active.completed == 1 and copy.active.reserve == B and copy.active.cursor == 2,
+			"progress after migration")
+	check(copy.snapshot().version == 2, "write new save format")
+	return true
+
+
+class MockAds extends RefCounted:
+	signal rewarded(id: int)
+	signal closed(id: int)
+	signal availability_changed
+	var request_id := 0
+
+	func is_ready() -> bool:
+		return true
+
+	func show_rewarded(id: int) -> void:
+		request_id = id
+		availability_changed.emit()
+
+
+func rewarded_ads() -> bool:
+	var ads := preload("res://game/reward_ads.gd").new()
+	var mock := MockAds.new()
+	var rewards := []
+	ads.earned.connect(func(): rewards.append(1))
+	check(not ads.request() and ads.attach(mock), "offline until plugin attached")
+	check(ads.request() and not ads.request(), "only one pending request")
+	mock.closed.emit(mock.request_id)
+	check(rewards.is_empty() and ads.request(), "close without reward")
+	mock.rewarded.emit(mock.request_id - 1)
+	check(rewards.is_empty(), "ignore stale callback")
+	mock.rewarded.emit(mock.request_id)
+	mock.rewarded.emit(mock.request_id)
+	check(rewards.size() == 1, "only one reward")
+	return true
+
+func help_and_controls() -> bool:
+	var view := Main.instantiate()
+	view.save_path = ""
+	root.add_child(view)
+	tap(view, view.GUIDE)
+	touch(view, view.center(IN), true)
+	touch(view, view.center(5), false)
+	check(view.helping and view.shift.cursor == 0, "guide blocks moves")
+	tap(view, view.BACK)
+	tap(view, view.HINT)
+	check(view.advice.size() == 2 and view.advice[0] == IN, "hint shows an intake move")
+	for down in [true, false]:
+		touch(view, view.center(view.advice[0 if down else 1]), down)
+	check(not view.shift.selected.is_empty() and view.advice.is_empty(), "first hint enables shipment")
+	tap(view, view.UNDO)
+	check(view.shift.cursor == 0 and view.shift.hints == 1, "undo keeps hint count")
+	view.free()
 	return true

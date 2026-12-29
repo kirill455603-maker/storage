@@ -31,7 +31,23 @@ export/android/debug_keystore = "$key"
 export/android/debug_keystore_user = "androiddebugkey"
 export/android/debug_keystore_pass = "$STORE_PASS"
 SETTINGS
-godot --headless --path . --export-debug Android build/warehouse-debug.apk
+# Isolate preview installs from previously distributed APKs and future store builds.
 tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-"$tools/apksigner" verify build/warehouse-debug.apk
-"$tools/aapt" dump badging build/warehouse-debug.apk | grep -E '^(package:|native-code:|launchable-activity:)'
+package=com.kirill455603.warehouseshift.preview
+build_preview() {
+    local project=$1 output=$2 code=$3
+    sed -i -e "s/^package\/unique_name=.*/package\/unique_name=\"$package\"/" \
+        -e 's/^package\/name=.*/package\/name="Склад · Тест"/' "$project/export_presets.cfg"
+    godot --headless --path "$project" --import
+    godot --headless --path "$project" --export-debug Android "$output"
+    "$tools/apksigner" verify --print-certs "$output" > "$output.certs"
+    "$tools/aapt" dump badging "$output" > "$output.info"
+    grep -F "package: name='$package' versionCode='$code'" "$output.info"
+    grep 'certificate SHA-256 digest:' "$output.certs" > "$output.digest"
+}
+baseline="$RUNNER_TEMP/warehouse-0.2.0.apk"
+candidate="$PWD/build/warehouse-preview.apk"
+build_preview "$PWD/.baseline" "$baseline" 2
+build_preview "$PWD" "$candidate" 3
+cmp "$baseline.digest" "$candidate.digest"
+echo 'Verified matching signing certificates for both test packages'

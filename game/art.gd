@@ -104,3 +104,23 @@ func truck(at: Vector2, color: Color, ground: Color) -> void:
 	for x in [-19, 20]:
 		draw_circle(at + Vector2(x, 13), 10, ground)
 		draw_circle(at + Vector2(x, 13), 7, color)
+
+
+func star(pos: Vector2, radius: float, color: Color) -> void:
+	var points := PackedVector2Array()
+	for i in 10:
+		var length := radius if i % 2 == 0 else radius * 0.49
+		points.append(pos + Vector2.UP.rotated(i * PI / 5) * length)
+	draw_colored_polygon(points, color)
+
+
+func guide_arrow(start: Vector2, end: Vector2) -> void:
+	var axis := start.direction_to(end)
+	var tip := end - axis * 14
+	var tail := start + axis * 18
+	var base := tip - axis * 24
+	for color in [INK, GOLD]:
+		var width := 18 if color == INK else 9
+		draw_line(tail, tip, color, width, true)
+		for side in [-1, 1]:
+			draw_line(tip, base + axis.orthogonal() * side * 19, color, width, true)

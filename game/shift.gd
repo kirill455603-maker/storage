@@ -53,6 +53,16 @@ const LEVELS := [
 	},
 ]
 
+# Successive prefixes of each route form a connected loading area.
+const ROUTES := [
+	[5, 6, 7, 8, 9], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4],
+	[0, 1, 2, 5, 10], [0, 5, 6, 7, 10, 12], [0, 5, 10, 11, 12, 7, 8],
+]
+
+var moves := 0
+var hints := 0
+var history: Array[Dictionary] = []
+var undo_limit := 1
 var level: int
 var layout: Dictionary:
 	get:
@@ -70,6 +80,9 @@ func _init(index := 0) -> void:
 
 
 func reset() -> void:
+	moves = 0
+	hints = 0
+	history.clear()
 	completed = 0
 	cursor = 0
 	reserve = EMPTY
@@ -82,6 +95,9 @@ func reset() -> void:
 
 # The campaign checks the inventory and bounds before passing a snapshot.
 func restore(data: Dictionary) -> void:
+	history.clear()
+	moves = int(data.get("moves", data.cursor))
+	hints = int(data.get("hints", 0))
 	completed = int(data.completed)
 	cursor = int(data.cursor)
 	reserve = int(data.reserve)
@@ -124,6 +140,10 @@ func move(source: int, target: int) -> bool:
 	# Commit only on drop. A cancelled drag does not change the queue or board.
 	if not can_move(source, target):
 		return false
+	history.append({"board": board.duplicate(), "reserve": reserve, "cursor": cursor})
+	if history.size() > undo_limit:
+		history.pop_front()
+	moves += 1
 	var item := item_at(source)
 	if source == INTAKE:
 		cursor += 1
@@ -142,6 +162,7 @@ func move(source: int, target: int) -> bool:
 func send() -> bool:
 	if selected.is_empty():
 		return false
+	history.clear()
 	for slot in selected:
 		board[slot] = EMPTY
 	completed += 1
@@ -149,17 +170,105 @@ func send() -> bool:
 	return true
 
 
+func undo() -> bool:
+	if history.is_empty():
+		return false
+	var last: Dictionary = history.pop_back()
+	board = last.board
+	reserve = last.reserve
+	cursor = last.cursor
+	moves -= 1
+	_refresh_selection()
+	return true
+
+
+func dock() -> int:
+	return ROUTES[level][completed] if level >= 2 and not finished() else EMPTY
+
+
+func dock_item() -> int:
+	if level < 4 or finished():
+		return EMPTY
+	var index := completed
+	for kind in 3:
+		if index < order()[kind]:
+			return kind
+		index -= order()[kind]
+	return EMPTY
+
+
+func target_moves() -> int:
+	return 2 * (layout.start.size() + layout.queue.size())
+
+
+func stars() -> int:
+	if not finished():
+		return 0
+	return 1 + int(moves <= target_moves()) + int(hints == 0)
+
+
 func _refresh_selection() -> void:
-	selected = find_group(board, order())
+	selected.clear()
+	if dock_item() != EMPTY and item_at(dock()) != dock_item():
+		return
+	selected = find_group(board, order(), dock())
 
 
-static func find_group(cells: Array[int], required: Array) -> Array[int]:
+# A fixed target makes repeated hints converge even if every floor slot is
+# occupied. Only offer ordinary moves, never change the inventory here.
+func suggest() -> Array[int]:
+	if finished() or not selected.is_empty():
+		return []
+	# Prefer an immediate dispatch over rebuilding a different group.
+	if not intake_full() and item_at(INTAKE) != EMPTY:
+		var trial := board.duplicate()
+		for slot in SIZE:
+			if not can_move(INTAKE, slot):
+				continue
+			trial[slot] = item_at(INTAKE)
+			if ((dock_item() == EMPTY or trial[dock()] == dock_item())
+					and not find_group(trial, order(), dock()).is_empty()):
+				return [INTAKE, slot]
+			trial[slot] = EMPTY
+	var route: Array = ROUTES[level]
+	if level == 0 and completed == 1:
+		route = [12, 13, 14]
+	var fixed := []
+	for kind in 3:
+		for n in order()[kind]:
+			var dest: int = route[fixed.size()]
+			if board[dest] == kind:
+				fixed.append(dest)
+				continue
+			if board[dest] != EMPTY:
+				return [dest, _free_except(dest)]
+			for source in SIZE:
+				if source not in fixed and board[source] == kind:
+					return [source, dest]
+			if reserve == kind:
+				return [RESERVE, dest]
+			if item_at(INTAKE) == kind:
+				return [INTAKE, dest]
+			return [INTAKE, _free_except(dest)]
+	return []
+
+
+func _free_except(excluded: int) -> int:
+	for slot in range(SIZE - 1, -1, -1):
+		if slot != excluded and slot not in layout.blocked and board[slot] == EMPTY:
+			return slot
+	return RESERVE
+
+
+static func find_group(cells: Array[int], required: Array, anchor := EMPTY) -> Array[int]:
 	if required.is_empty():
 		return []
 	var seen := {}
 	var group: Array[int] = []
 	var remaining := required.duplicate()
 	for start in SIZE:
+		if anchor != EMPTY and anchor != start:
+			continue
 		if _grow(cells, start, group, remaining, 0, seen):
 			return group
 	return []

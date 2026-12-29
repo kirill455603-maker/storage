@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ ! -e /dev/kvm ]]; then
-    echo "::warning::No KVM device. Android launch skipped."
-    exit 0
+    echo "::error::Android update cannot be verified without KVM."
+    exit 1
 fi
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
 sudo chgrp "$(id -gn)" /dev/kvm
@@ -38,8 +38,8 @@ until timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; d
     sleep 3
 done
 adb shell input keyevent 82
-apk=build/warehouse-debug.apk
-pkg=com.kirill455603.warehouseshift
+apk=build/warehouse-preview.apk
+pkg=com.kirill455603.warehouseshift.preview
 # Finish display configuration before installing the game. A density change
 # during engine startup can recreate the Android activity.
 adb shell wm size 720x1280
@@ -48,7 +48,8 @@ adb shell wm dismiss-keyguard
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
-adb install --no-incremental --no-streaming "$apk"
+adb install --no-incremental --no-streaming "$RUNNER_TEMP/warehouse-0.2.0.apk"
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=2 '
 adb shell am wait-for-broadcast-idle
 
 launch_game() {
@@ -80,5 +81,17 @@ sleep 2
 adb shell input tap 360 1193
 sleep 3
 adb shell am force-stop "$pkg"
+# Require a real package replacement. Never clear or reinstall after a failure.
+adb install -r --no-incremental --no-streaming "$apk"
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=3 '
+adb shell am wait-for-broadcast-idle
 launch_game
 grep -Fq 'Warehouse restored: shift=1 completed=1 cursor=1' "$RUNNER_TEMP/start.log"
+# A hint and a legal move on the new version, then a second cold start.
+adb shell input tap 122 1193
+sleep 1
+adb shell input swipe 180 1031 540 1031 700
+sleep 2
+adb shell am force-stop "$pkg"
+launch_game
+grep -Fq 'Warehouse restored: shift=1 completed=1 cursor=2' "$RUNNER_TEMP/start.log"

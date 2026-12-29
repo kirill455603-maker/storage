@@ -17,6 +17,14 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check out the 0.2.0 baseline for the upgrade test
+        if: github.event_name == 'push'
+        uses: actions/checkout@v6
+        with:
+          ref: d4503297236bed1638b9a1fa85025fa90ea9c665
+          path: .baseline
+          persist-credentials: false
+
       - name: Install official Godot
         run: |
           cd "$RUNNER_TEMP"
@@ -34,19 +42,19 @@ jobs:
       - name: Import, launch scene and test rules
         run: bash tests/check.sh
 
-      - name: Export debug APK
+      - name: Build baseline and candidate with the same temporary test key
         if: github.event_name == 'push'
         run: bash tests/android_build.sh
 
-      - name: Save debug APK
+      - name: Save preview APK
         if: github.event_name == 'push'
         uses: actions/upload-artifact@v6
         with:
-          name: warehouse-debug
-          path: build/warehouse-debug.apk
+          name: warehouse-preview
+          path: build/warehouse-preview.apk
           if-no-files-found: error
           retention-days: 7
 
-      - name: Launch on Android emulator when KVM is available
+      - name: Upgrade in place on Android and verify restored progress
         if: github.event_name == 'push'
         run: bash tests/android_smoke.sh
