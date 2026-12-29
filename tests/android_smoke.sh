@@ -58,7 +58,9 @@ launch_game() {
     grep -Fq 'Warehouse ready' "$RUNNER_TEMP/start.log"
     adb shell pidof "$pkg"
     adb shell dumpsys activity activities | grep -E "(topResumedActivity|mResumedActivity).*$pkg"
-    if grep -Eq 'SCRIPT ERROR:|FATAL EXCEPTION|Failed to load' "$RUNNER_TEMP/start.log"; then
+    # SwiftShader may rebuild the GLES cache after a cold start.
+    if grep -Fv 'WARNING: Failed to load cached shader, recompiling.' "$RUNNER_TEMP/start.log" |
+        grep -E 'ERROR:|FATAL EXCEPTION|Failed to load'; then
         exit 1
     fi
 }
