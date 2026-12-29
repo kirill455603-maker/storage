@@ -40,16 +40,23 @@ done
 adb shell input keyevent 82
 apk=build/warehouse-debug.apk
 pkg=com.kirill455603.warehouseshift
-adb install "$apk"
+# Finish display configuration before installing the game. A density change
+# during engine startup can recreate the Android activity.
 adb shell wm size 720x1280
 adb shell wm density 320
+adb shell wm dismiss-keyguard
+adb shell settings put global window_animation_scale 0
+adb shell settings put global transition_animation_scale 0
+adb shell settings put global animator_duration_scale 0
+adb install --no-incremental --no-streaming "$apk"
+adb shell am wait-for-broadcast-idle
 
 launch_game() {
     adb logcat -c
     adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg"
     for attempt in {1..60}; do
         adb logcat -d -s godot AndroidRuntime > "$RUNNER_TEMP/start.log"
-        if grep -Fq 'Warehouse ready' "$RUNNER_TEMP/start.log"; then
+        if grep -Eq 'Warehouse ready|FATAL EXCEPTION|ERROR:' "$RUNNER_TEMP/start.log"; then
             break
         fi
         sleep 1
