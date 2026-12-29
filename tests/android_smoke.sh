@@ -73,13 +73,60 @@ launch_game() {
     fi
 }
 
-# On a fresh install, drag the shoes to slot 5 and ship order one.
+mkdir -p build/screens
+capture() {
+    sleep 1
+    adb exec-out screencap -p > "build/screens/$1.png"
+    test -s "build/screens/$1.png"
+}
+
+# Wait for the actual game surface. On a cold software renderer _ready()
+# may run several seconds before the first frame is presented.
+wait_for_color() {
+    local x=$1 y=$2 rgb=$3
+    for attempt in {1..20}; do
+        adb exec-out screencap > "$RUNNER_TEMP/frame"
+        if python3 - "$RUNNER_TEMP/frame" "$x" "$y" "$rgb" <<'PYTHON'
+import struct, sys
+data = open(sys.argv[1], "rb").read()
+w,h,fmt = struct.unpack_from("<III", data)
+x,y = map(int,sys.argv[2:4])
+rgb = bytes.fromhex(sys.argv[4])
+if (w,h) != (720,1280) or fmt not in (1,2):
+    sys.exit(f"Unexpected display: {w}x{h} format {fmt}")
+pixels = memoryview(data)[-4*w*h:]
+hits = 0
+for row in range(y-35,y+36,3):
+    for col in range(x-35,x+36,3):
+        start = (row*w+col)*4
+        if all(abs(a-b)<25 for a,b in zip(pixels[start:start+3],rgb)):
+            hits += 1
+sys.exit(0 if hits>30 else 1)
+PYTHON
+        then
+            return 0
+        fi
+        sleep 1
+    done
+    echo "::error::Missing expected game color $rgb at $x,$y"
+    capture failed-frame
+    return 1
+}
+
+# The next intake item changes from red shoes to yellow books. A mint
+# dispatch button confirms that the first order is actually assembled.
 launch_game
-sleep 3
-adb shell input swipe 180 1031 108 585 700
-sleep 2
+wait_for_color 180 1031 ff8969
+capture baseline
+adb shell input swipe 180 1031 108 585 900
+wait_for_color 262 1193 66f2bd
 adb shell input tap 360 1193
-sleep 3
+wait_for_color 180 1031 ffd45e
+wait_for_color 262 1193 375566
+capture baseline-shipped
+adb shell am force-stop "$pkg"
+launch_game
+grep -Fq 'Warehouse restored: shift=1 completed=1 cursor=1' "$RUNNER_TEMP/start.log"
 adb shell am force-stop "$pkg"
 # Require a real package replacement. Never clear or reinstall after a failure.
 adb install -r --no-incremental --no-streaming "$apk"
@@ -90,16 +137,12 @@ grep -Fq 'Warehouse restored: shift=1 completed=1 cursor=1' "$RUNNER_TEMP/start.
 grep -Fq 'Warehouse wallet: coins=5 history=0 claimed=0' "$RUNNER_TEMP/start.log"
 
 # Finish the first shift using the same fixed deliveries as the rule tests.
-mkdir -p build/screens
-capture() {
-    sleep 1
-    adb exec-out screencap -p > "build/screens/$1.png"
-    test -s "build/screens/$1.png"
-}
+wait_for_color 180 1031 ffd45e
 receive() {
     adb shell input swipe 180 1031 "$1" "$2" 450
 }
 dispatch() {
+    wait_for_color 262 1193 66f2bd
     adb shell input tap 360 1193
     sleep 1
 }

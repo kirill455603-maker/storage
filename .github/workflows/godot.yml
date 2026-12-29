@@ -60,7 +60,7 @@ jobs:
         run: bash tests/android_smoke.sh
 
       - name: Save emulator screenshots
-        if: github.event_name == 'push' && success()
+        if: always() && github.event_name == 'push'
         uses: actions/upload-artifact@v6
         with:
           name: warehouse-screens
