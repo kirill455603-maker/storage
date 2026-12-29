@@ -41,12 +41,35 @@ adb shell input keyevent 82
 apk=build/warehouse-debug.apk
 pkg=com.kirill455603.warehouseshift
 adb install "$apk"
-adb logcat -c
-adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg"
-sleep 8
-adb logcat -d -s godot AndroidRuntime | tee "$RUNNER_TEMP/start.log"
-adb shell pidof "$pkg"
-adb shell dumpsys activity activities | grep -E "(topResumedActivity|mResumedActivity).*$pkg"
-if grep -Eq 'SCRIPT ERROR:|FATAL EXCEPTION|Failed to load' "$RUNNER_TEMP/start.log"; then
-    exit 1
-fi
+adb shell wm size 720x1280
+adb shell wm density 320
+
+launch_game() {
+    adb logcat -c
+    adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg"
+    for attempt in {1..60}; do
+        adb logcat -d -s godot AndroidRuntime > "$RUNNER_TEMP/start.log"
+        if grep -Fq 'Warehouse ready' "$RUNNER_TEMP/start.log"; then
+            break
+        fi
+        sleep 1
+    done
+    cat "$RUNNER_TEMP/start.log"
+    grep -Fq 'Warehouse ready' "$RUNNER_TEMP/start.log"
+    adb shell pidof "$pkg"
+    adb shell dumpsys activity activities | grep -E "(topResumedActivity|mResumedActivity).*$pkg"
+    if grep -Eq 'SCRIPT ERROR:|FATAL EXCEPTION|Failed to load' "$RUNNER_TEMP/start.log"; then
+        exit 1
+    fi
+}
+
+# On a fresh install, drag the shoes to slot 5 and ship order one.
+launch_game
+sleep 3
+adb shell input swipe 180 1031 108 585 700
+sleep 2
+adb shell input tap 360 1193
+sleep 3
+adb shell am force-stop "$pkg"
+launch_game
+grep -Fq 'Warehouse restored: shift=1 completed=1 cursor=1' "$RUNNER_TEMP/start.log"

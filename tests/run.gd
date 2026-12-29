@@ -2,6 +2,7 @@ extends SceneTree
 
 const Shift := preload("res://game/shift.gd")
 const Main := preload("res://game/main.tscn")
+const Campaign := preload("res://game/campaign.gd")
 const S := Shift.Item.SHOES
 const C := Shift.Item.CUP
 const B := Shift.Item.BOOK
@@ -21,6 +22,7 @@ func _run() -> void:
 	var cases := [
 		movement, invalid_drop, reserve_capacity, topology, exact_group,
 		consistent_dispatch, restart, full_shift, input_events,
+		campaign_playthrough, saved_game, recovery, shift_menu,
 	]
 	for test in cases:
 		var before := failures
@@ -160,6 +162,7 @@ func touch(view: Control, pos: Vector2, down: bool, id := 0, canceled := false) 
 
 func input_events() -> bool:
 	var view := Main.instantiate()
+	view.save_path = ""
 	root.add_child(view)
 	view.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	view.size = Vector2(720, 1550)
@@ -187,4 +190,172 @@ func input_events() -> bool:
 	touch(view, view.center(HOLD), false)
 	check(view.shift.reserve == B, "touch drag to reserve")
 	view.free()
+	return true
+
+
+# Receive as early as the rules allow, then arrange each order in a
+# connected area. The reserve is used for swaps when the floor is full.
+const AREAS := [
+	[0, 1, 2, 3, 4], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4],
+	[0, 1, 2, 5, 10], [0, 5, 6, 7, 10, 12], [0, 5, 10, 11, 12, 7, 8],
+]
+
+
+func arrange(g: Shift) -> bool:
+	for slot in Shift.SIZE:
+		if g.can_move(IN, slot) and not g.move(IN, slot):
+			return false
+	if g.intake_full() and g.item_at(IN) != EMPTY:
+		check(not g.move(IN, HOLD), "do not consume the last space for swaps")
+	var used := []
+	for kind in 3:
+		for n in g.order()[kind]:
+			var target: int = AREAS[g.level][used.size()]
+			if g.item_at(target) != kind:
+				var src := -1
+				for slot in Shift.SIZE:
+					if slot not in used and g.item_at(slot) == kind:
+						src = slot
+						break
+				if src == -1:
+					return false
+				if g.item_at(target) != EMPTY and not g.move(target, HOLD):
+					return false
+				if not g.move(src, target):
+					return false
+				if g.reserve != EMPTY and not g.move(HOLD, src):
+					return false
+			used.append(target)
+	return true
+
+
+func campaign_playthrough() -> bool:
+	var game := Campaign.new()
+	check(Campaign.COUNT == 6 and not game.select(-1), "six shifts")
+	var last_total := 0
+	for index in Campaign.COUNT:
+		check(game.select(index) and not game.select(index + 1), "sequential access")
+		var g := game.active
+		var total: int = g.layout.start.size() + g.layout.queue.size()
+		check(total > last_total and g.layout.blocked.size() == index, "difficulty increases")
+		last_total = total
+		for blocked in g.layout.blocked:
+			check(not g.move(IN, blocked) and g.cursor == 0, "barrier rejects intake")
+		for i in 5:
+			if not arrange(g):
+				printerr("Cannot arrange shift %d order %d" % [index + 1, i + 1])
+				return false
+			var counts := [0, 0, 0]
+			for slot in g.selected:
+				counts[g.item_at(slot)] += 1
+			check(counts == g.order(), "highlight exact demand")
+			if not game.send() or g.completed != i + 1:
+				return false
+			var copy := Campaign.new()
+			check(copy.restore(JSON.parse_string(JSON.stringify(game.snapshot()))),
+					"save accepted after each order")
+			check(copy.snapshot() == game.snapshot(), "restore exact inventory and unlocks")
+		check(g.finished() and game.cleared == index + 1, "completed shift")
+		check(g.item_at(IN) == EMPTY and g.reserve == EMPTY and g.board.count(EMPTY) == Shift.SIZE,
+				"no leftovers")
+	check(game.select(0), "replay")
+	game.active.reset()
+	check(game.cleared == 6 and game.select(5) and game.active.finished(), "keep unlocks")
+	return true
+
+
+func test_path() -> String:
+	return "user://test-progress-%d-%d.json" % [OS.get_process_id(), Time.get_ticks_usec()]
+
+
+func cleanup(path: String) -> void:
+	for ext in ["", ".bak", ".tmp"]:
+		if FileAccess.file_exists(path + ext):
+			DirAccess.remove_absolute(path + ext)
+
+
+func saved_game() -> bool:
+	var path := test_path()
+	var game := Campaign.new()
+	check(not game.load_progress(path) and game.current == 0, "clean install")
+	for i in 5:
+		if not arrange(game.active) or not game.send():
+			return false
+	check(game.select(1) and arrange(game.active) and game.send(), "start shift two")
+	check(game.active.move(IN, HOLD), "hold stock before saving")
+	check(game.save_progress(path), "save file")
+	var saved := game.snapshot()
+	check(game.select(0), "revisit finished shift")
+	game.active.reset()
+	check(game.save_progress(path), "save replay")
+	var other := Campaign.new()
+	check(other.load_progress(path) and other.snapshot() == game.snapshot(), "read disk")
+	check(other.select(1) and other.active.reserve != EMPTY and other.active.completed == 1,
+			"progress per shift")
+	check(other.snapshot().shifts[1] == saved.shifts[1], "replay did not overwrite next shift")
+	cleanup(path)
+	return true
+
+
+func recovery() -> bool:
+	var path := test_path()
+	var game := Campaign.new()
+	check(game.active.move(IN, 5) and game.save_progress(path), "save highlighted order")
+	check(game.send() and game.save_progress(path), "rotate backup")
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string("{")
+	file.close()
+	var copy := Campaign.new()
+	check(copy.load_progress(path) and copy.active.selected.size() == 3, "recover backup")
+	check(copy.send() and copy.snapshot() == game.snapshot(), "restored selection can ship")
+	var invalid := game.snapshot()
+	invalid.shifts[0].board[0] = B
+	check(not copy.restore(invalid), "reject invented goods")
+	invalid = game.snapshot()
+	invalid.shifts[0].cursor = 0.5
+	check(not copy.restore(invalid), "reject fractional cursor")
+	invalid = game.snapshot()
+	invalid.current = 1
+	check(not copy.restore(invalid), "reject locked shift")
+	check(not copy.restore(null) and not copy.restore({"version": 999}), "invalid format")
+	check(copy.snapshot() == game.snapshot(), "bad data does not mutate live game")
+	cleanup(path)
+	return true
+
+
+func tap(view: Control, rect: Rect2) -> void:
+	touch(view, rect.get_center(), true)
+	touch(view, rect.get_center(), false)
+
+
+func shift_menu() -> bool:
+	var view := Main.instantiate()
+	var path := test_path()
+	view.save_path = path
+	root.add_child(view)
+	tap(view, view.MENU)
+	tap(view, view.row_rect(1))
+	check(view.choosing and view.shift.level == 0, "locked row")
+	tap(view, view.BACK)
+	for i in 5:
+		if not arrange(view.shift):
+			return false
+		tap(view, view.ACTION)
+	check(view.shift.finished(), "result screen")
+	tap(view, view.NEXT)
+	check(view.shift.level == 1 and not view.shift.finished(), "continue")
+	touch(view, view.center(IN), true)
+	touch(view, view.center(HOLD), false)
+	var saved: Dictionary = view.campaign.snapshot()
+	view.free()
+	view = Main.instantiate()
+	view.save_path = path
+	root.add_child(view)
+	check(view.campaign.snapshot() == saved and view.shift.reserve != EMPTY, "resume on startup")
+	tap(view, view.MENU)
+	tap(view, view.row_rect(0))
+	tap(view, view.AGAIN)
+	check(view.shift.completed == 0 and view.campaign.cleared == 1, "replay via menu")
+	view.free()
+	cleanup(path)
 	return true
