@@ -51,18 +51,95 @@ const LEVELS := [
 		"start": {0: S, 3: C, 5: B, 7: B, 10: C, 12: S, 14: S, 17: B, 19: C},
 		"queue": [S, C, B, S, S, S, C, B, C, C, B, B, B, B, B, B, S, C, C, S, C, C],
 	},
+	{
+		"title": "Два причала", "blocked": [0, 9, 15, 19], "mode": "dual",
+		"orders": [[2, 2, 2], [1, 3, 2], [3, 2, 1], [2, 2, 3], [1, 4, 2]],
+		"start": {10: C, 11: B, 2: B, 12: B, 3: C, 5: S, 4: C, 7: B},
+		"queue": [B, B, S, C, B, S, B, C, C, C, B, C, B, S, S, S, S, C, C, C, C, S, C, S],
+	},
+	{
+		"title": "Переправа", "blocked": [2, 5, 9, 16, 19], "mode": "dual",
+		"orders": [[3, 1, 2], [2, 3, 1], [1, 2, 4], [3, 3, 1], [2, 2, 3]],
+		"start": {4: C, 17: C, 15: B, 14: S, 13: S, 3: B, 12: B, 8: C, 7: C},
+		"queue": [C, S, S, C, C, S, B, C, C, B, B, B, C, S, S, B, S, S, B, B, S, C, B, S],
+	},
+	{
+		"title": "По контуру", "blocked": [2, 7, 10, 17], "mode": "zone",
+		"orders": [[1, 3, 2], [4, 1, 1], [2, 3, 2], [1, 2, 4], [3, 3, 2]],
+		"start": {11: S, 12: C, 6: S, 19: S, 1: C, 14: C, 0: S, 9: B, 13: S, 5: C},
+		"queue": [C, S, B, C, B, B, B, C, C, B, B, B, S, C, C, C, B, C, S, S, S, S, B, B],
+	},
+	{
+		"title": "Поворот", "blocked": [0, 5, 10, 14, 18], "mode": "zone",
+		"orders": [[2, 2, 3], [2, 2, 3], [3, 2, 2], [1, 3, 3], [2, 4, 1]],
+		"start": {6: S, 19: S, 11: S, 15: C, 9: C, 8: C, 16: C, 2: S},
+		"queue": [B, C, S, B, B, B, S, C, C, C, B, B, B, B, C, B, S, C, B, S, C, C, S, S, B, B, C],
+	},
+	{
+		"title": "Контроль", "blocked": [1, 5, 12, 19], "mode": "scan",
+		"scanner": 10,
+		"orders": [[2, 2, 3], [2, 3, 2], [3, 1, 3], [1, 4, 2], [3, 3, 2]],
+		"start": {11: B, 6: B, 10: C, 17: B, 8: B, 9: C, 16: S, 4: B, 15: C},
+		"queue": [C, B, S, B, C, S, B, B, S, C, C, S, C, C, C, S, S, S, S, B, S, C, C, C, S, B, B],
+	},
+	{
+		"title": "Инспекция", "blocked": [0, 3, 5, 12, 17], "mode": "scan_dual",
+		"scanner": 16,
+		"orders": [[3, 3, 1], [1, 4, 2], [2, 3, 2], [3, 2, 3], [1, 3, 4]],
+		"start": {16: B, 11: C, 7: B, 15: B, 19: S, 14: B, 6: S, 2: B, 9: C, 1: C},
+		"queue": [C, C, S, S, B, B, B, S, C, C, C, B, S, C, C, B, C, S, S, B, S, C, C, S, C, B, C],
+	},
+	{
+		"title": "По адресам", "blocked": [1, 5, 10, 19], "mode": "sort",
+		"orders": [[1, 2, 4], [3, 2, 2], [2, 3, 3], [4, 1, 3], [3, 3, 2]],
+		"start": {16: S, 4: B, 8: B, 14: B, 17: B, 2: S, 7: S, 15: C},
+		"queue": [B, B, C, S, B, C, B, S, B, B, C, C, S, C, C, S, S, C, B, B, B, S, B, C, S, S, S, C, S, C],
+	},
+	{
+		"title": "Маршруты", "blocked": [1, 4, 10, 11, 18], "mode": "sort",
+		"orders": [[2, 4, 1], [3, 3, 2], [3, 2, 3], [1, 3, 4], [4, 2, 2]],
+		"start": {12: B, 13: S, 19: C, 14: C, 16: S, 0: C, 15: B, 3: B, 7: S},
+		"queue": [B, S, C, C, S, C, B, C, C, B, C, C, S, B, C, S, S, C, B, S, C, S, B, B, B, C, S, B, S, S],
+	},
+	{
+		"title": "Ночной рейс", "blocked": [1, 3, 10, 14, 19], "mode": "scan_zone",
+		"scanner": 11,
+		"orders": [[3, 2, 3], [1, 3, 4], [2, 4, 2], [4, 2, 2], [3, 3, 3]],
+		"start": {13: C, 8: B, 5: B, 7: S, 11: S, 16: S, 2: C, 0: S, 15: C, 6: C},
+		"queue": [B, C, B, B, S, B, C, S, B, B, C, C, S, S, S, B, S, B, C, B, B, S, S, C, C, B, C, S, C, B, C],
+	},
+	{
+		"title": "Главный узел", "blocked": [0, 4, 5, 9, 17], "mode": "scan_sort",
+		"scanner": 15,
+		"orders": [[3, 3, 2], [2, 2, 4], [1, 4, 3], [4, 1, 4], [2, 3, 4]],
+		"start": {15: B, 2: C, 16: C, 14: B, 11: S, 3: C, 8: B, 13: C},
+		"queue": [B, B, B, B, S, S, C, C, S, S, C, B, C, B, C, C, S, S, S, B, S, B, B, B, B, B, S, C, B, S, C, S, B, C],
+	},
 ]
 
 # Successive prefixes of each route form a connected loading area.
 const ROUTES := [
 	[5, 6, 7, 8, 9], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4],
 	[0, 1, 2, 5, 10], [0, 5, 6, 7, 10, 12], [0, 5, 10, 11, 12, 7, 8],
+	[6, 7, 8, 11, 12, 13, 17, 18, 16],
+	[1, 6, 11, 12, 13, 8, 7, 18, 17],
+	[0, 1, 6, 11, 12, 13, 14, 9, 4],
+	[3, 8, 13, 12, 11, 6, 1, 2, 7],
+	[4, 3, 8, 7, 6, 11, 16, 17, 18],
+	[15, 10, 11, 6, 7, 8, 9, 14, 13],
+	[9, 8, 13, 12, 7, 2, 3, 6, 11],
+	[17, 12, 7, 6, 8, 5, 9, 14, 13],
+	[0, 5, 6, 7, 8, 13, 18, 17, 16],
+	[2, 7, 12, 11, 13, 6, 8, 16, 18],
 ]
 
 var moves := 0
 var hints := 0
 var history: Array[Dictionary] = []
 var undo_limit := 1
+var move_bonus := 0
+var free_hint := 0
+var scanned := false
 var level: int
 var layout: Dictionary:
 	get:
@@ -80,6 +157,7 @@ func _init(index := 0) -> void:
 
 
 func reset() -> void:
+	scanned = false
 	moves = 0
 	hints = 0
 	history.clear()
@@ -96,6 +174,7 @@ func reset() -> void:
 # The campaign checks the inventory and bounds before passing a snapshot.
 func restore(data: Dictionary) -> void:
 	history.clear()
+	scanned = data.get("scanned", false)
 	moves = int(data.get("moves", data.cursor))
 	hints = int(data.get("hints", 0))
 	completed = int(data.completed)
@@ -140,7 +219,7 @@ func move(source: int, target: int) -> bool:
 	# Commit only on drop. A cancelled drag does not change the queue or board.
 	if not can_move(source, target):
 		return false
-	history.append({"board": board.duplicate(), "reserve": reserve, "cursor": cursor})
+	history.append({"board": board.duplicate(), "reserve": reserve, "cursor": cursor, "scanned": scanned})
 	if history.size() > undo_limit:
 		history.pop_front()
 	moves += 1
@@ -155,6 +234,8 @@ func move(source: int, target: int) -> bool:
 		reserve = item
 	else:
 		board[target] = item
+	if target == scanner():
+		scanned = true
 	_refresh_selection()
 	return true
 
@@ -165,6 +246,7 @@ func send() -> bool:
 	history.clear()
 	for slot in selected:
 		board[slot] = EMPTY
+	scanned = false
 	completed += 1
 	_refresh_selection()
 	return true
@@ -177,6 +259,7 @@ func undo() -> bool:
 	board = last.board
 	reserve = last.reserve
 	cursor = last.cursor
+	scanned = last.scanned
 	moves -= 1
 	_refresh_selection()
 	return true
@@ -198,20 +281,80 @@ func dock_item() -> int:
 
 
 func target_moves() -> int:
-	return 2 * (layout.start.size() + layout.queue.size())
+	return 2 * (layout.start.size() + layout.queue.size()) + move_bonus
 
 
 func stars() -> int:
 	if not finished():
 		return 0
-	return 1 + int(moves <= target_moves()) + int(hints == 0)
+	return 1 + int(moves <= target_moves()) + int(hints <= free_hint)
+
+
+func scanner() -> int:
+	return layout.get("scanner", EMPTY) if not finished() else EMPTY
+
+
+func needs_scan() -> bool:
+	return scanner() != EMPTY and not scanned
+
+
+func dual() -> bool:
+	return layout.get("mode", "") in ["dual", "scan_dual"]
+
+
+func stencil() -> bool:
+	return layout.get("mode", "") in ["zone", "sort", "scan_zone", "scan_sort"]
+
+
+func sorting() -> bool:
+	return layout.get("mode", "") in ["sort", "scan_sort"]
+
+
+func footprint() -> Array:
+	if finished():
+		return []
+	var need := order()
+	return ROUTES[level].slice(0, need[0] + need[1] + need[2])
+
+
+func required_at(slot: int) -> int:
+	if slot == dock():
+		return dock_item()
+	if not sorting():
+		return EMPTY
+	var index: int = footprint().find(slot)
+	if index < 0:
+		return EMPTY
+	for kind in 3:
+		if index < order()[kind]:
+			return kind
+		index -= order()[kind]
+	return EMPTY
+
+
+func _matching(cells: Array[int]) -> Array[int]:
+	if finished() or needs_scan():
+		return []
+	if dock_item() != EMPTY and cells[dock()] != dock_item():
+		return []
+	if stencil():
+		var tiles: Array[int] = []
+		var counts := [0, 0, 0]
+		for slot in footprint():
+			var item := cells[slot]
+			if item == EMPTY or (sorting() and item != required_at(slot)):
+				return []
+			counts[item] += 1
+			tiles.append(slot)
+		if counts == order():
+			return tiles
+		return []
+	var other: int = footprint().back() if dual() else EMPTY
+	return find_group(cells, order(), dock(), other)
 
 
 func _refresh_selection() -> void:
-	selected.clear()
-	if dock_item() != EMPTY and item_at(dock()) != dock_item():
-		return
-	selected = find_group(board, order(), dock())
+	selected = _matching(board)
 
 
 # A fixed target makes repeated hints converge even if every floor slot is
@@ -219,6 +362,17 @@ func _refresh_selection() -> void:
 func suggest() -> Array[int]:
 	if finished() or not selected.is_empty():
 		return []
+	if needs_scan():
+		var pad := scanner()
+		if board[pad] != EMPTY:
+			return [pad, _free_except(pad)]
+		if reserve != EMPTY:
+			return [RESERVE, pad]
+		if can_move(INTAKE, pad):
+			return [INTAKE, pad]
+		for slot in SIZE:
+			if board[slot] != EMPTY:
+				return [slot, pad]
 	# Prefer an immediate dispatch over rebuilding a different group.
 	if not intake_full() and item_at(INTAKE) != EMPTY:
 		var trial := board.duplicate()
@@ -226,8 +380,7 @@ func suggest() -> Array[int]:
 			if not can_move(INTAKE, slot):
 				continue
 			trial[slot] = item_at(INTAKE)
-			if ((dock_item() == EMPTY or trial[dock()] == dock_item())
-					and not find_group(trial, order(), dock()).is_empty()):
+			if not _matching(trial).is_empty():
 				return [INTAKE, slot]
 			trial[slot] = EMPTY
 	var route: Array = ROUTES[level]
@@ -260,7 +413,7 @@ func _free_except(excluded: int) -> int:
 	return RESERVE
 
 
-static func find_group(cells: Array[int], required: Array, anchor := EMPTY) -> Array[int]:
+static func find_group(cells: Array[int], required: Array, anchor := EMPTY, other := EMPTY) -> Array[int]:
 	if required.is_empty():
 		return []
 	var seen := {}
@@ -269,7 +422,7 @@ static func find_group(cells: Array[int], required: Array, anchor := EMPTY) -> A
 	for start in SIZE:
 		if anchor != EMPTY and anchor != start:
 			continue
-		if _grow(cells, start, group, remaining, 0, seen):
+		if _grow(cells, start, group, remaining, 0, seen, other):
 			return group
 	return []
 
@@ -277,7 +430,7 @@ static func find_group(cells: Array[int], required: Array, anchor := EMPTY) -> A
 # Extend from every selected cell so branched shapes work too. A bit mask
 # identifies the subset independently of the order in which we reached it.
 static func _grow(cells: Array[int], slot: int, group: Array[int],
-		remaining: Array, mask: int, seen: Dictionary) -> bool:
+		remaining: Array, mask: int, seen: Dictionary, other: int) -> bool:
 	var item := cells[slot]
 	if item == EMPTY or remaining[item] == 0:
 		return false
@@ -287,7 +440,7 @@ static func _grow(cells: Array[int], slot: int, group: Array[int],
 	seen[next_mask] = true
 	group.append(slot)
 	remaining[item] -= 1
-	if remaining.max() == 0:
+	if remaining.max() == 0 and (other == EMPTY or other in group):
 		return true
 	for i in group.size():
 		var origin := group[i]
@@ -296,7 +449,7 @@ static func _grow(cells: Array[int], slot: int, group: Array[int],
 				continue
 			if absi(neighbor % WIDTH - origin % WIDTH) > 1:
 				continue
-			if _grow(cells, neighbor, group, remaining, next_mask, seen):
+			if _grow(cells, neighbor, group, remaining, next_mask, seen, other):
 				return true
 	remaining[item] += 1
 	group.pop_back()

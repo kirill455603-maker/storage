@@ -1,9 +1,13 @@
 extends RefCounted
 
 const Shift := preload("res://game/shift.gd")
-const VERSION := 2
+const Economy := preload("res://game/economy.gd")
+const VERSION := 3
+const OLD_COUNT := 6
 const COUNT := len(Shift.LEVELS)
 
+var economy := Economy.new()
+var last_gain := 0
 var best: Array[int] = []
 var gold_theme := false
 var current := 0
@@ -16,6 +20,7 @@ var active: Shift:
 
 
 func _init() -> void:
+	economy.refresh(Economy.today())
 	for i in COUNT:
 		shifts.append(Shift.new(i))
 		best.append(0)
@@ -29,8 +34,11 @@ func select(index: int) -> bool:
 
 
 func send() -> bool:
+	var goods := active.order()
 	if not active.send():
 		return false
+	economy.refresh(Economy.today())
+	last_gain = economy.deliver(goods, active.finished(), current == cleared)
 	if active.finished():
 		cleared = maxi(cleared, current + 1)
 		best[current] = maxi(best[current], active.stars())
@@ -38,22 +46,32 @@ func send() -> bool:
 	return true
 
 
+func buy(index: int) -> bool:
+	if not economy.buy(index):
+		return false
+	_apply_upgrades()
+	return true
+
+
 func _apply_upgrades() -> void:
 	for g in shifts:
 		g.undo_limit = 1 + int(cleared >= 2) + int(cleared >= 4)
+		g.undo_limit += 2 if economy.owned[Economy.Upgrade.HISTORY] else 0
+		g.move_bonus = 6 if economy.owned[Economy.Upgrade.ROUTING] else 0
+		g.free_hint = int(economy.owned[Economy.Upgrade.MENTOR])
 
 
 func preview_count() -> int:
-	return int(cleared >= 1) + int(cleared >= 3)
+	return int(cleared >= 1) + int(cleared >= 3) + int(economy.owned[Economy.Upgrade.FORECAST])
 
 
 func snapshot() -> Dictionary:
 	var states := []
 	for i in mini(cleared + 1, COUNT):
 		var g := shifts[i]
-		states.append({"moves": g.moves, "hints": g.hints, "completed": g.completed, "cursor": g.cursor,
+		states.append({"scanned": g.scanned, "moves": g.moves, "hints": g.hints, "completed": g.completed, "cursor": g.cursor,
 				"reserve": g.reserve, "board": g.board.duplicate()})
-	return {"version": VERSION, "gold_theme": gold_theme, "best": best.duplicate(), "current": current, "cleared": cleared, "shifts": states}
+	return {"version": VERSION, "economy": economy.snapshot(), "gold_theme": gold_theme, "best": best.duplicate(), "current": current, "cleared": cleared, "shifts": states}
 
 
 # JSON numbers arrive as floats. Validate before converting or indexing.
@@ -70,6 +88,10 @@ static func _read_shift(g: Shift, data: Variant) -> bool:
 	if (data.board.size() != Shift.SIZE or not _integer(data.get("reserve"), -1, 2)
 			or not _integer(data.get("completed"), 0, g.layout.orders.size())
 			or not _integer(data.get("cursor"), 0, g.layout.queue.size())):
+		return false
+	if not data.get("scanned", false) is bool:
+		return false
+	if data.get("scanned", false) and (not g.layout.has("scanner") or data.completed == 5):
 		return false
 	# Account for every item, including goods held in reserve.
 	var stock := [0, 0, 0]
@@ -103,16 +125,22 @@ static func _read_shift(g: Shift, data: Variant) -> bool:
 func restore(data: Variant) -> bool:
 	if not data is Dictionary or not _integer(data.get("version"), 1, VERSION):
 		return false
-	if not _integer(data.get("cleared"), 0, COUNT) or not data.get("shifts") is Array:
+	var old := int(data.version) < VERSION
+	var saved_count := OLD_COUNT if old else COUNT
+	var wallet := Economy.new()
+	if not old and not wallet.restore(data.get("economy")):
 		return false
-	var unlocked := mini(int(data.cleared) + 1, COUNT)
+	wallet.refresh(Economy.today())
+	if not _integer(data.get("cleared"), 0, saved_count) or not data.get("shifts") is Array:
+		return false
+	var unlocked := mini(int(data.cleared) + 1, saved_count)
 	if data.shifts.size() != unlocked or not _integer(data.get("current"), 0, unlocked - 1):
 		return false
 	var records: Array[int] = []
-	if data.version == VERSION and (not data.get("best") is Array or data.best.size() != COUNT):
+	if data.version >= 2 and (not data.get("best") is Array or data.best.size() != saved_count):
 		return false
 	for i in COUNT:
-		var record = data.best[i] if data.version == VERSION else int(i < data.cleared)
+		var record = data.best[i] if data.version >= 2 and i < saved_count else int(i < data.cleared)
 		if not _integer(record, 0, 3):
 			return false
 		records.append(int(record))
@@ -125,6 +153,13 @@ func restore(data: Variant) -> bool:
 			return false
 		loaded.append(g)
 	gold_theme = data.get("gold_theme", false) is bool and data.get("gold_theme", false)
+	if old:
+		# Credit historical deliveries once, without counting them as today's tasks.
+		for i in unlocked:
+			var delivered := 5 if i < data.cleared else loaded[i].completed
+			wallet.coins += delivered * Economy.ORDER_PAY
+		wallet.coins += int(data.cleared) * Economy.FIRST_PAY
+	economy = wallet
 	best = records
 	shifts = loaded
 	cleared = int(data.cleared)

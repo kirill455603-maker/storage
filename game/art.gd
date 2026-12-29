@@ -83,6 +83,11 @@ func crate(kind: int, center: Vector2, marked := false) -> void:
 	panel(Rect2(face.position + Vector2(0, 6), face.size + Vector2(0, 6)), INK, 16)
 	panel(Rect2(face.position + Vector2(0, 3), face.size + Vector2(0, 6)), PIGMENT[kind], 16)
 	panel(face, PAINT[kind], 16, PAINT[kind].lightened(0.35), 3)
+	panel(face.grow(-8), Color(1, 1, 1, 0.07), 11, Color(0, 0, 0, 0.08), 2)
+	panel(Rect2(center + Vector2(-44, -49), Vector2(88, 10)), Color(1, 1, 1, 0.21), 5)
+	draw_line(center + Vector2(-40, 39), center + Vector2(40, 39), Color(0, 0, 0, 0.09), 3)
+	for x in [-37, 37]:
+		panel(Rect2(center + Vector2(x - 6, 48), Vector2(12, 6)), Color(0, 0, 0, 0.2), 2)
 	for x in [-42, 42]:
 		for y in [-43, 33]:
 			draw_circle(center + Vector2(x, y), 3, PIGMENT[kind])
@@ -124,3 +129,54 @@ func guide_arrow(start: Vector2, end: Vector2) -> void:
 		draw_line(tail, tip, color, width, true)
 		for side in [-1, 1]:
 			draw_line(tip, base + axis.orthogonal() * side * 19, color, width, true)
+
+
+func coin(pos: Vector2, radius: float) -> void:
+	draw_circle(pos + Vector2(0, radius * 0.13), radius, Color("#965322"))
+	draw_circle(pos, radius, Color("#fff1ab"))
+	draw_circle(pos, radius * 0.86, Color("#ffbc35"))
+	draw_circle(pos, radius * 0.68, Color("#e99320"))
+	star(pos, radius * 0.63, Color("#fff4b6"))
+
+
+func background(gold_theme: bool) -> void:
+	var top := Color("#572f40") if gold_theme else Color("#17445a")
+	var bottom := Color("#251a30") if gold_theme else Color("#081a2b")
+	for i in 48:
+		var h := size.y / 48.0
+		draw_rect(Rect2(0, i * h, size.x, h + 1), top.lerp(bottom, i / 47.0))
+	for x in [9.0, size.x - 9.0]:
+		draw_line(Vector2(x, 0), Vector2(x, size.y), Color(1, 1, 1, 0.05), 4)
+		for y in range(32, int(size.y), 68):
+			draw_circle(Vector2(x, y), 3, Color(1, 1, 1, 0.12))
+
+
+func dispatch_effect(cargo: Array, t: float) -> void:
+	# Boxes lift off in sequence, converge at the truck, then leave the dock.
+	var stop := Vector2(360 + 500 * pow(maxf(0, (t - 0.62) / 0.38), 2), 636)
+	for i in cargo.size():
+		var progress := clampf((t - i * 0.016) / 0.45, 0, 1)
+		if progress >= 1:
+			continue
+		var p: Vector2 = cargo[i][0].lerp(stop, progress)
+		p.y -= sin(progress * PI) * 116
+		var scale_factor := 1.0 - progress * 0.7
+		var kind: int = cargo[i][1]
+		var side := 100 * scale_factor
+		panel(Rect2(p - Vector2.ONE * side / 2, Vector2.ONE * side), PAINT[kind], 14, INK, 3)
+		symbol(kind, p, scale_factor)
+	if t > 0.34:
+		for i in 3:
+			var p := stop + Vector2(-60, i * 13 - 15)
+			draw_line(p, p - Vector2(40 + i * 9, 0), MINT, 5, true)
+		panel(Rect2(stop - Vector2(56, 42), Vector2(112, 84)), INK, 25, MINT, 3)
+		truck(stop, MINT, INK)
+
+
+func confetti(t: float) -> void:
+	for i in 42:
+		var v := Vector2((i * 193 % 900) - 450, -260 - i * 79 % 550)
+		var p := Vector2(360, 510) + v * t + Vector2(0, 1160 * t * t)
+		var color: Color = [MINT, GOLD, PAINT[0], PAINT[1]][i % 4]
+		color.a = clampf((1 - t) * 4, 0, 1)
+		draw_line(p, p + Vector2.from_angle(10 * t + i) * 15, color, 7, true)

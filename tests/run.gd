@@ -24,6 +24,7 @@ func _run() -> void:
 		consistent_dispatch, restart, full_shift, input_events,
 		campaign_playthrough, saved_game, recovery, shift_menu,
 		dock_rules, hint_playthrough, undo_and_records, old_save, rewarded_ads, help_and_controls,
+		daily_tasks, shop, migration, scanner_rules, marked_cells, hub_controls,
 	]
 	for test in cases:
 		var before := failures
@@ -208,10 +209,17 @@ func arrange(g: Shift) -> bool:
 			return false
 	if g.intake_full() and g.item_at(IN) != EMPTY:
 		check(not g.move(IN, HOLD), "do not consume the last space for swaps")
+	if g.needs_scan():
+		var pad := g.scanner()
+		if g.item_at(pad) == EMPTY:
+			if not g.move(Shift.ROUTES[g.level][0], pad):
+				return false
+		elif not g.move(pad, HOLD) or not g.move(HOLD, pad):
+			return false
 	var used := []
 	for kind in 3:
 		for n in g.order()[kind]:
-			var target: int = AREAS[g.level][used.size()]
+			var target: int = (AREAS[g.level] if g.level < 6 else Shift.ROUTES[g.level])[used.size()]
 			if g.item_at(target) != kind:
 				var src := -1
 				for slot in Shift.SIZE:
@@ -232,13 +240,13 @@ func arrange(g: Shift) -> bool:
 
 func campaign_playthrough() -> bool:
 	var game := Campaign.new()
-	check(Campaign.COUNT == 6 and not game.select(-1), "six shifts")
+	check(Campaign.COUNT == 16 and not game.select(-1), "sixteen shifts")
 	var last_total := 0
 	for index in Campaign.COUNT:
 		check(game.select(index) and not game.select(index + 1), "sequential access")
 		var g := game.active
 		var total: int = g.layout.start.size() + g.layout.queue.size()
-		check(total > last_total and g.layout.blocked.size() == index, "difficulty increases")
+		check(total > last_total and g.layout.blocked.size() <= 5, "difficulty increases")
 		last_total = total
 		for blocked in g.layout.blocked:
 			check(not g.move(IN, blocked) and g.cursor == 0, "barrier rejects intake")
@@ -261,7 +269,7 @@ func campaign_playthrough() -> bool:
 				"no leftovers")
 	check(game.select(0), "replay")
 	game.active.reset()
-	check(game.cleared == 6 and game.select(5) and game.active.finished(), "keep unlocks")
+	check(game.cleared == 16 and game.select(15) and game.active.finished(), "keep unlocks")
 	return true
 
 
@@ -430,7 +438,7 @@ func old_save() -> bool:
 	check(copy.restore(JSON.parse_string(JSON.stringify(old))), "migrate from 0.2.0")
 	check(copy.active.completed == 1 and copy.active.reserve == B and copy.active.cursor == 2,
 			"progress after migration")
-	check(copy.snapshot().version == 2, "write new save format")
+	check(copy.snapshot().version == 3, "write new save format")
 	return true
 
 
@@ -481,4 +489,143 @@ func help_and_controls() -> bool:
 	tap(view, view.UNDO)
 	check(view.shift.cursor == 0 and view.shift.hints == 1, "undo keeps hint count")
 	view.free()
+	return true
+
+
+func daily_tasks() -> bool:
+	var w := Campaign.Economy.new()
+	check(w.refresh(20000) and not w.refresh(20000), "same day does not reset")
+	check(w.claim(0) == 0 and not w.ready(-1), "no premature or invalid claim")
+	for i in 5:
+		w.deliver([2, 2, 2], i == 4, i == 4)
+	check(w.coins == 45, "first win bonus")
+	for i in 3:
+		check(w.ready(i) and w.claim(i) > 0 and w.claim(i) == 0, "claim once")
+	check(w.coins == 125 and not w.refresh(19999), "clock rollback cannot reset rewards")
+	check(w.refresh(20001) and w.claimed.count(false) == 3 and w.progress == [0, 0, 0], "midnight")
+	check(w.coins == 125 and w.goal(2) == 18, "balance survives new day")
+	for i in 3:
+		w.deliver([2, 2, 2], false, false)
+	check(w.ready(2), "alternative daily box goal")
+	var copy := Campaign.Economy.new()
+	check(copy.restore(JSON.parse_string(JSON.stringify(w.snapshot()))) and copy.ready(2), "persist progress")
+	return true
+
+
+func shop() -> bool:
+	var game := Campaign.new()
+	check(not game.buy(0) and not game.buy(4) and not game.buy(-1), "unaffordable or unknown")
+	game.economy.coins = 420
+	var goal := game.active.target_moves()
+	for i in 4:
+		check(game.buy(i) and not game.buy(i), "only one purchase per upgrade")
+	check(game.economy.coins == 0, "exact total")
+	var copy := Campaign.new()
+	check(copy.restore(JSON.parse_string(JSON.stringify(game.snapshot()))), "restore shop")
+	check(copy.active.undo_limit == 3 and copy.preview_count() == 1, "history and forecast")
+	check(copy.active.free_hint == 1 and copy.active.target_moves() == goal + 6, "mentor and routing")
+	var bad := game.snapshot()
+	bad.economy.coins = -1
+	check(not copy.restore(bad) and copy.snapshot() == game.snapshot(), "invalid balance rejected")
+	bad = game.snapshot()
+	bad.economy.claimed[0] = true
+	check(not copy.restore(bad), "invalid claim rejected")
+	return true
+
+
+func migration() -> bool:
+	var game := Campaign.new()
+	for i in 6:
+		if not game.select(i):
+			return false
+		for j in 5:
+			if not arrange(game.active) or not game.send():
+				return false
+	var old := game.snapshot()
+	old.version = 2
+	old.best.resize(6)
+	old.shifts.resize(6)
+	old.erase("economy")
+	for state in old.shifts:
+		state.erase("scanned")
+	var copy := Campaign.new()
+	check(copy.restore(JSON.parse_string(JSON.stringify(old))), "0.3.0 six-shift save")
+	check(copy.cleared == 6 and copy.active.finished() and copy.best.slice(0, 6) == old.best, "keep stars")
+	check(copy.economy.coins == 270 and copy.select(6) and not copy.select(7), "unlock seventh")
+	check(copy.restore(copy.snapshot()) and copy.economy.coins == 270, "no double migration bonus")
+	return true
+
+
+func scanner_rules() -> bool:
+	var g := Shift.new(10)
+	check(g.needs_scan(), "new order needs scanning")
+	var pad := g.scanner()
+	if g.item_at(pad) != EMPTY:
+		check(g.move(pad, HOLD), "clear scanner")
+	check(g.move(IN, pad) and not g.needs_scan(), "activate scanner")
+	check(g.undo() and g.needs_scan(), "undo scan")
+	check(g.move(IN, pad), "scan again")
+	var clone := Shift.new(10)
+	var data := {"scanned": g.scanned, "completed": 0, "board": g.board,
+			"reserve": g.reserve, "moves": g.moves, "cursor": g.cursor}
+	check(Campaign._read_shift(clone, data) and clone.scanned, "saved scan")
+	for i in 50:
+		if clone.send():
+			break
+		var next := clone.suggest()
+		if next.size() != 2 or not clone.move(next[0], next[1]):
+			return false
+	check(clone.completed == 1 and clone.needs_scan(), "scan again for next order")
+	return true
+
+
+func marked_cells() -> bool:
+	var g := Shift.new(6)
+	var data := cells({6: S, 7: S, 8: C, 11: C, 12: B, 17: B})
+	check(g._matching(data).is_empty(), "both docks must participate")
+	data[17] = EMPTY
+	data[13] = B
+	check(g._matching(data).size() == 6, "linked docks")
+	g = Shift.new(8)
+	if not arrange(g):
+		return false
+	data = g.board.duplicate()
+	data[1] = EMPTY
+	check(g._matching(data).is_empty(), "no gaps in outline")
+	g = Shift.new(12)
+	if not arrange(g):
+		return false
+	data = g.board.duplicate()
+	var a: int = g.footprint()[1]
+	var b: int = g.footprint().back()
+	var value := data[a]
+	data[a] = data[b]
+	data[b] = value
+	check(g._matching(data).is_empty(), "correct stock, wrong addresses")
+	return true
+
+
+func hub_controls() -> bool:
+	var v := Main.instantiate()
+	v.save_path = ""
+	root.add_child(v)
+	tap(v, v.MENU)
+	tap(v, v.MORE)
+	check(v.page == 1 and v.choosing, "page two")
+	tap(v, v.row_rect(8))
+	check(v.choosing and v.shift.level == 0, "locked ninth shift")
+	tap(v, v.tab_rect(1))
+	var w = v.campaign.economy
+	w.progress[0] = w.goal(0)
+	tap(v, v.task_rect(0))
+	tap(v, v.task_rect(0))
+	check(w.coins == 15 and w.claimed[0], "daily UI claim once")
+	tap(v, v.WALLET)
+	w.coins = 45
+	for down in [true, false]:
+		touch(v, Vector2(565, 397), down)
+	check(w.coins == 0 and w.owned[0], "shop UI purchase")
+	tap(v, v.BACK)
+	check(not v.choosing, "return to play")
+	v.free()
 	return true

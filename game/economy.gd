@@ -1,0 +1,112 @@
+extends RefCounted
+
+enum Upgrade { HISTORY, FORECAST, ROUTING, MENTOR }
+
+const SHOP := [
+	["Журнал", "На две отмены больше", 45],
+	["Диспетчер", "Ещё одна коробка в прогнозе", 80],
+	["Маршрутизатор", "Ещё 6 ходов для звезды", 120],
+	["Наставник", "Первая подсказка без штрафа", 175],
+]
+const GOODS := ["Обувь", "Посуда", "Книги"]
+const PAY := [15, 25, 40]
+const ORDER_PAY := 5
+const FIRST_PAY := 20
+
+var coins := 0
+var owned := [false, false, false, false]
+var day := -1
+var progress := [0, 0, 0]
+var claimed := [false, false, false]
+
+
+static func today() -> int:
+	# Use the device's civil date, independent of DST and network access.
+	return floori(Time.get_unix_time_from_datetime_dict(Time.get_date_dict_from_system()) / 86400.0)
+
+
+func refresh(date: int) -> bool:
+	if date <= day:
+		return false
+	day = date
+	progress.fill(0)
+	claimed.fill(false)
+	return true
+
+
+func task_name(i: int) -> String:
+	match i:
+		0: return "Отправьте заказы"
+		1: return "Отгрузите товар «%s»" % GOODS[day % 3]
+		_: return "Завершите смену" if day % 2 == 0 else "Отправьте коробки"
+
+
+func goal(i: int) -> int:
+	match i:
+		0: return 2 + day % 2
+		1: return 4 + day % 3
+		_: return 1 if day % 2 == 0 else 18
+
+
+func deliver(order: Array, finished: bool, first: bool) -> int:
+	var gain := ORDER_PAY + (FIRST_PAY if first and finished else 0)
+	coins += gain
+	var boxes: int = order[0] + order[1] + order[2]
+	var delta := [1, order[day % 3], int(finished) if day % 2 == 0 else boxes]
+	for i in 3:
+		progress[i] = mini(goal(i), progress[i] + delta[i])
+	return gain
+
+
+func ready(i: int) -> bool:
+	return i >= 0 and i < 3 and not claimed[i] and progress[i] >= goal(i)
+
+
+func claim(i: int) -> int:
+	if not ready(i):
+		return 0
+	claimed[i] = true
+	coins += PAY[i]
+	return PAY[i]
+
+
+func buy(i: int) -> bool:
+	if i < 0 or i >= SHOP.size() or owned[i] or coins < SHOP[i][2]:
+		return false
+	coins -= SHOP[i][2]
+	owned[i] = true
+	return true
+
+
+func snapshot() -> Dictionary:
+	return {"coins": coins, "owned": owned.duplicate(), "day": day,
+			"progress": progress.duplicate(), "claimed": claimed.duplicate()}
+
+
+static func _valid_number(value: Variant, limit: int) -> bool:
+	return (typeof(value) in [TYPE_INT, TYPE_FLOAT] and value >= 0
+			and value <= limit and value == int(value))
+
+
+func restore(data: Variant) -> bool:
+	if not data is Dictionary or not _valid_number(data.get("coins"), 1000000000):
+		return false
+	if not _valid_number(data.get("day"), 3652059):
+		return false
+	for key in ["owned", "progress", "claimed"]:
+		if not data.get(key) is Array or data[key].size() != (SHOP.size() if key == "owned" else 3):
+			return false
+	for flag in data.owned + data.claimed:
+		if not flag is bool:
+			return false
+	day = int(data.day)
+	for i in 3:
+		if not _valid_number(data.progress[i], goal(i)):
+			return false
+		if data.claimed[i] and data.progress[i] != goal(i):
+			return false
+		progress[i] = int(data.progress[i])
+	coins = int(data.coins)
+	owned = data.owned.duplicate()
+	claimed = data.claimed.duplicate()
+	return true

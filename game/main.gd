@@ -1,7 +1,4 @@
-extends "res://game/art.gd"
-
-const Shift := preload("res://game/shift.gd")
-const Campaign := preload("res://game/campaign.gd")
+extends "res://game/hub.gd"
 const LOGO := preload("res://game/icon.svg")
 const NAMES := ["Обувь", "Посуда", "Книги"]
 const SLOT := 126
@@ -11,22 +8,26 @@ const RESERVE_CENTER := Vector2(540, 1031)
 const ACTION := Rect2(220, 1143, 280, 100)
 const NEXT := Rect2(100, 746, 520, 100)
 const AGAIN := Rect2(100, 878, 520, 100)
-const MENU := Rect2(32, 13, 484, 100)
+const MENU := Rect2(27, 13, 378, 100)
 const BACK := Rect2(72, 1100, 576, 100)
 const HINT := Rect2(36, 1143, 172, 100)
 const UNDO := Rect2(512, 1143, 172, 100)
-const GUIDE := Rect2(525, 10, 168, 104)
+const GUIDE := Rect2(604, 14, 90, 96)
 const BONUS := Rect2(100, 1070, 520, 92)
-enum Action { GUIDE, MENU, SEND, NEXT, AGAIN, HINT, UNDO, BONUS, PICK }
+enum Action { GUIDE, MENU, SEND, NEXT, AGAIN, HINT, UNDO, BONUS,
+	WALLET, PREV, MORE, TAB = 20, CLAIM = 30, BUY = 40, PICK = 50 }
 const NONE := -1
 const MOUSE := -2
 
 var advice: Array[int] = []
 var ads := preload("res://game/reward_ads.gd").new()
-var campaign := Campaign.new()
-var shift: Shift:
-	get:
-		return campaign.active
+var effect_time := 0.0
+var effect_length := 0.0
+var cargo := []
+var landing := NONE
+var drop_from := Vector2.ZERO
+var gain := 0
+var clock := Timer.new()
 var save_path := "user://warehouse.json"
 var save_failed := false
 var choosing := false
@@ -46,7 +47,42 @@ func _ready() -> void:
 	if not save_path.is_empty() and campaign.load_progress(save_path):
 		print_debug("Warehouse restored: shift=%d completed=%d cursor=%d" % [
 				shift.level + 1, shift.completed, shift.cursor])
+	print_debug("Warehouse wallet: coins=%d history=%d claimed=%d" % [
+			campaign.economy.coins, int(campaign.economy.owned[0]), int(campaign.economy.claimed[0])])
+	set_process(false)
+	clock.wait_time = 5.0
+	clock.timeout.connect(_refresh_day)
+	add_child(clock)
+	clock.start()
 	print_debug("Warehouse ready")
+
+
+func _refresh_day() -> void:
+	if campaign.economy.refresh(Economy.today()):
+		_save()
+		queue_redraw()
+
+
+func _effect(seconds: float, coins := 0) -> void:
+	effect_length = seconds
+	effect_time = 0.0
+	gain = coins
+	set_process(true)
+
+
+func _clear_effect() -> void:
+	effect_length = 0.0
+	cargo.clear()
+	landing = NONE
+	gain = 0
+	set_process(false)
+
+
+func _process(delta: float) -> void:
+	effect_time += delta
+	if effect_time >= effect_length:
+		_clear_effect()
+	queue_redraw()
 
 
 func _bonus() -> void:
@@ -78,23 +114,38 @@ func slot_at(pos: Vector2) -> int:
 	return NONE
 
 
-func row_rect(index: int) -> Rect2:
-	return Rect2(48, 233 + 139 * index, 624, 117)
-
-
 func _action_at(pos: Vector2) -> int:
 	if helping:
 		return Action.GUIDE if BACK.has_point(pos) or GUIDE.has_point(pos) or MENU.has_point(pos) else NONE
 	if GUIDE.has_point(pos):
 		return Action.GUIDE
+	if WALLET.has_point(pos):
+		return Action.WALLET
 	if MENU.has_point(pos):
 		return Action.MENU
 	if choosing:
 		if BACK.has_point(pos):
 			return Action.MENU
-		for i in Campaign.COUNT:
-			if i <= campaign.cleared and row_rect(i).has_point(pos):
-				return Action.PICK + i
+		for i in 3:
+			if tab_rect(i).has_point(pos):
+				return Action.TAB + i
+		if tab == Tab.SHIFTS:
+			if PREV.has_point(pos):
+				return Action.PREV
+			if MORE.has_point(pos):
+				return Action.MORE
+			for i in range(page * PER_PAGE, (page + 1) * PER_PAGE):
+				if i <= campaign.cleared and row_rect(i).has_point(pos):
+					return Action.PICK + i
+		elif tab == Tab.DAILY:
+			for i in 3:
+				if task_rect(i).has_point(pos) and campaign.economy.ready(i):
+					return Action.CLAIM + i
+		else:
+			for i in Economy.SHOP.size():
+				var rect := offer_rect(i)
+				if rect.has_point(pos) and pos.x >= 480:
+					return Action.BUY + i
 	elif shift.finished():
 		if BONUS.has_point(pos) and not campaign.gold_theme and ads.available():
 			return Action.BONUS
@@ -112,9 +163,32 @@ func _action_at(pos: Vector2) -> int:
 
 
 func _activate(action: int) -> void:
+	_clear_effect()
+	_refresh_day()
 	if action != Action.HINT:
 		advice.clear()
+	if action >= Action.BUY and action < Action.PICK:
+		if campaign.buy(action - Action.BUY):
+			_effect(0.7, -Economy.SHOP[action - Action.BUY][2])
+			_save()
+		return
+	if action >= Action.CLAIM and action < Action.BUY:
+		var reward := campaign.economy.claim(action - Action.CLAIM)
+		if reward > 0:
+			_effect(0.8, reward)
+			_save()
+		return
+	if action >= Action.TAB and action < Action.CLAIM:
+		tab = (action - Action.TAB) as Tab
+		return
 	match action:
+		Action.WALLET:
+			choosing = true
+			tab = Tab.STORE
+			return
+		Action.PREV, Action.MORE:
+			page = int(action == Action.MORE)
+			return
 		Action.GUIDE:
 			helping = not helping
 			return
@@ -132,11 +206,18 @@ func _activate(action: int) -> void:
 			return
 		Action.MENU:
 			choosing = not choosing
+			page = floori(shift.level / float(PER_PAGE))
+			tab = Tab.SHIFTS
 			return
 		Action.SEND:
-			campaign.send()
+			for slot in shift.selected:
+				cargo.append([center(slot), shift.board[slot]])
+			if campaign.send():
+				_effect(1.2 if shift.finished() else 0.84, campaign.last_gain)
 		Action.NEXT:
 			if not campaign.select(shift.level + 1):
+				page = floori(shift.level / float(PER_PAGE))
+				tab = Tab.SHIFTS
 				choosing = true
 				return
 		Action.AGAIN:
@@ -177,6 +258,7 @@ func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 				return
 			if slot == Shift.INTAKE and shift.intake_full():
 				return
+			_clear_effect()
 			source = slot
 		pointer = id
 		_drag(pos)
@@ -184,9 +266,14 @@ func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 		if not canceled:
 			if pressed_action != NONE and _action_at(pos) == pressed_action:
 				_activate(pressed_action)
-			elif source != NONE and shift.move(source, slot_at(pos)):
-				advice.clear()
-				_save()
+			elif source != NONE:
+				landing = source
+				drop_from = pos - Vector2(0, 34 if id != MOUSE else 0)
+				if shift.move(source, slot_at(pos)):
+					landing = slot_at(pos)
+					advice.clear()
+					_save()
+				_effect(0.24)
 		_cancel()
 
 
@@ -198,7 +285,7 @@ func _cancel() -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color("#392932") if campaign.gold_theme else Color("#102838"))
+	background(campaign.gold_theme)
 	# Keep the play area centered on taller phones and wider tablets.
 	draw_set_transform(origin())
 	_header()
@@ -208,10 +295,13 @@ func _draw() -> void:
 		_guide()
 		return
 	if choosing:
-		_shift_list()
+		draw_hub()
+		_button(BACK, "Вернуться", true)
+		_overlay()
 		return
 	if shift.finished():
 		_results()
+		_overlay()
 		return
 	_ticket()
 	_floor()
@@ -223,8 +313,15 @@ func _draw() -> void:
 		var item := shift.item_at(slot)
 		if slot == Shift.INTAKE and shift.intake_full():
 			continue
-		if item != Shift.EMPTY and slot != source:
+		if item != Shift.EMPTY and slot != source and slot != landing:
 			crate(item, center(slot), slot in shift.selected)
+	if landing != NONE:
+		var t := minf(1, effect_time / 0.24)
+		var dest := center(landing)
+		var animated := drop_from.lerp(dest, 1.0 - pow(1.0 - t, 3.0))
+		animated.y -= 9 * absf(sin(t * TAU)) * (1 - t)
+		crate(shift.item_at(landing), animated, landing in shift.selected)
+	_marks()
 	var dock := shift.dock()
 	if dock != NONE and shift.selected.is_empty():
 		var at := center(dock)
@@ -248,25 +345,77 @@ func _draw() -> void:
 			panel(Rect2(center(target) - Vector2(59, 59), Vector2(118, 118)),
 					Color(0.4, 1, 0.7, 0.2), 14, MINT, 4)
 		crate(shift.item_at(source), finger - Vector2(0, 34 if pointer != MOUSE else 0))
+	_overlay()
+
+
+func _marks() -> void:
+	if not shift.selected.is_empty() or shift.level < 6:
+		return
+	var targets := shift.footprint()
+	for slot in targets:
+		if slot == shift.dock() or not (shift.stencil() or (shift.dual() and slot == targets.back())):
+			continue
+		var point := center(slot)
+		var frame := Color("#6fe0ff")
+		panel(Rect2(point - Vector2(60, 60), Vector2(120, 120)), Color.TRANSPARENT, 18, frame, 5)
+		if shift.sorting() or shift.dual():
+			var pin := point + Vector2(39, -39)
+			draw_circle(pin, 24, INK)
+			draw_circle(pin, 20, frame)
+			if shift.sorting():
+				symbol(shift.required_at(slot), pin, 0.46)
+			else:
+				star(pin, 17, INK)
+	if shift.needs_scan():
+		var at := center(shift.scanner())
+		var violet := Color("#e1a3ff")
+		panel(Rect2(at - Vector2(60, 60), Vector2(120, 120)), Color(0.58, 0.21, 0.93, 0.15), 18, violet, 6)
+		panel(Rect2(at + Vector2(-51, 11), Vector2(102, 36)), INK, 10)
+		label_at("СКАН", at.x - 50, at.y + 38, 24, violet, 100)
+
+
+func _overlay() -> void:
+	if effect_length <= 0.0:
+		return
+	var t := clampf(effect_time / effect_length, 0, 1)
+	if not cargo.is_empty():
+		if shift.finished():
+			confetti(t)
+		else:
+			dispatch_effect(cargo, t)
+	if gain != 0:
+		var y := 202.0 - 76.0 * sin(t * PI * 0.5)
+		panel(Rect2(430, y - 28, 147, 56), INK, 24, GOLD, 2)
+		coin(Vector2(458, y), 17)
+		label_at("%+d" % gain, 478, y + 10, 28, GOLD, 86)
 
 
 func _header() -> void:
 	panel(MENU, Color("#204659"), 22)
-	draw_texture_rect(LOGO, Rect2(40, 22, 82, 82), false)
-	label_at("Склад на смене", 131, 57, 34, PAPER)
-	label_at("Смена %d из %d" % [shift.level + 1, Campaign.COUNT], 131, 94, 29, GOLD)
-	for y in [48, 63, 78]:
-		panel(Rect2(446, y, 42, 5), PAPER, 2)
-	panel(Rect2(536, 35, 148, 58), Color("#204659"), 29)
-	label_at("?", 546, 77, 34, MINT, 44)
-	label_at("%d / 5" % shift.completed, 593, 76, 33, Color.WHITE)
+	draw_texture_rect(LOGO, Rect2(33, 25, 74, 74), false)
+	label_at("Склад на смене", 111, 55, 27, PAPER)
+	label_at("Смена %d / %d" % [shift.level + 1, Campaign.COUNT], 111, 91, 26, GOLD)
+	for y in [49, 63, 77]:
+		panel(Rect2(352, y, 35, 5), PAPER, 2)
+	if available_reward():
+		draw_circle(Vector2(389, 32), 12, Color("#ff7756"))
+		draw_circle(Vector2(389, 32), 6, PAPER)
+	panel(WALLET, INK, 22, Color("#477589"), 2)
+	coin(Vector2(454, 49), 23)
+	var balance := str(campaign.economy.coins)
+	label_at(balance, 482, 60, 29 if balance.length() <= 5 else 16, GOLD, 104)
+	label_at("МАГАЗИН", 417, 94, 20, MUTED, 176)
+	panel(GUIDE, Color("#204659"), 22)
+	label_at("?", 604, 79, 45, MINT, 90)
 
 
 func _ticket() -> void:
 	var need := shift.order()
 	panel(Rect2(36, 134, 648, 184), INK.darkened(0.45), 24)
 	panel(Rect2(36, 126, 648, 184), PAPER, 24)
-	label_at("ЗАКАЗ № %d" % (shift.completed + 1), 65, 175, 31, INK)
+	label_at("ЗАКАЗ  %d / 5" % (shift.completed + 1), 65, 175, 31, INK)
+	coin(Vector2(300, 162), 17)
+	label_at("+5", 327, 172, 26, INK)
 	star(Vector2(443, 162), 19, Color("#df8d26"))
 	label_at("Ходы  %d / %d" % [shift.moves, shift.target_moves()], 473, 173, 25, INK)
 	draw_dashed_line(Vector2(60, 195), Vector2(660, 195), Color("#cdbf9e"), 3, 10)
@@ -290,6 +439,14 @@ func _floor() -> void:
 		hint = "Заказ собран! Можно отправлять"
 	elif not advice.is_empty():
 		hint = "Перенесите коробку по стрелке"
+	elif shift.needs_scan():
+		hint = "Перенесите коробку на сканер"
+	elif shift.sorting():
+		hint = "Сверьте товары со значками в рамках"
+	elif shift.stencil():
+		hint = "Заполните контур и золотую клетку"
+	elif shift.dual():
+		hint = "Соедините обе рамки в одном заказе"
 	elif shift.dock_item() != NONE:
 		hint = "В золотую рамку — " + NAMES[shift.dock_item()].to_lower()
 	elif shift.dock() != NONE:
@@ -302,7 +459,7 @@ func _floor() -> void:
 			and shift.board[7] == Shift.Item.CUP):
 		hint = "Перетащите обувь с приёмки"
 	label_at(hint, 0, 367, 30, MINT if ready_to_send else MUTED, 720, false)
-	panel(Rect2(26, 385, 668, 538), Color("#091c29"), 27)
+	panel(Rect2(26, 390, 668, 535), Color("#091c29"), 27)
 	panel(Rect2(26, 377, 668, 538), Color("#416275"), 27, Color("#587c8a"), 3)
 	for slot in Shift.SIZE:
 		var pos := center(slot)
@@ -315,7 +472,9 @@ func _floor() -> void:
 					draw_line(v + Vector2(-6, 10), v + Vector2(6, -10), GOLD, 9, true)
 			label_at("×", pos.x - 59, pos.y + 13, 42, MUTED, 118)
 			continue
-		panel(rect, Color("#183647"), 14, Color("#132f40"), 3)
+		panel(rect, Color("#173244"), 15, Color("#132b3b"), 3)
+		panel(Rect2(pos - Vector2(51, 51), Vector2(102, 7)), Color("#102936"), 4)
+		panel(Rect2(pos + Vector2(-46, 45), Vector2(92, 4)), Color("#28495b"), 2)
 		draw_line(pos - Vector2(9, 0), pos + Vector2(9, 0), Color("#305163"), 4)
 		draw_line(pos - Vector2(0, 9), pos + Vector2(0, 9), Color("#305163"), 4)
 	for y in [389, 903]:
@@ -338,11 +497,11 @@ func _docks() -> void:
 	for offset in campaign.preview_count():
 		var index := shift.cursor + offset + 1
 		if index < shift.layout.queue.size():
-			var pos := Vector2(360, 1002 + offset * 60)
+			var pos := Vector2(360, 1035 + (offset - (campaign.preview_count() - 1) / 2.0) * 47)
 			if offset == 0:
 				label_at("ДАЛЕЕ", 312, 957, 20, MUTED, 96)
-			draw_circle(pos, 27, PAINT[shift.layout.queue[index]])
-			symbol(shift.layout.queue[index], pos, 0.55)
+			draw_circle(pos, 22, PAINT[shift.layout.queue[index]])
+			symbol(shift.layout.queue[index], pos, 0.49)
 	panel(Rect2(396, 972, 288, 127), Color("#183748"), 18, Color("#446777"), 3)
 	for x in [445, 635]:
 		for y in [997, 1073]:
@@ -374,37 +533,6 @@ func _button(rect: Rect2, caption: String, enabled: bool) -> void:
 	label_at(caption, rect.position.x, rect.get_center().y + pixels * 0.34, pixels, text_color, rect.size.x)
 
 
-func _shift_list() -> void:
-	label_at("Выберите смену", 48, 191, 42, PAPER)
-	star(Vector2(512, 177), 24, GOLD)
-	var total := 0
-	for score in campaign.best:
-		total += score
-	label_at("%d / 18" % total, 548, 190, 32, GOLD)
-	for i in Campaign.COUNT:
-		var rect := row_rect(i)
-		var open := i <= campaign.cleared
-		var g := campaign.shifts[i]
-		var y := rect.position.y
-		var color := PAPER if open else MUTED
-		panel(rect, Color("#204659") if open else Color("#163345"), 20,
-				GOLD if i == shift.level else Color.TRANSPARENT, 3)
-		draw_circle(Vector2(111, y + 58), 36, MINT if i < campaign.cleared else INK)
-		label_at(str(i + 1), 75, y + 71, 37, INK if i < campaign.cleared else color, 72)
-		label_at(g.layout.title, 172, y + 52, 34, color)
-		var boxes: int = g.layout.start.size() + g.layout.queue.size()
-		label_at("Коробок: %d    Закрыто клеток: %d" % [boxes, g.layout.blocked.size()], 172, y + 91, 23, MUTED, 0, false)
-		if g.finished():
-			for j in 3:
-				star(Vector2(560 + j * 38, y + 53), 19, GOLD if j < campaign.best[i] else MUTED)
-		elif open:
-			label_at("%d / 5" % g.completed, 537, y + 69, 29, GOLD, 113)
-		else:
-			draw_arc(Vector2(602, y + 52), 13, PI, TAU, 20, MUTED, 5, true)
-			panel(Rect2(582, y + 50, 40, 30), MUTED, 6)
-	_button(BACK, "Вернуться", true)
-
-
 func _results() -> void:
 	var final := shift.level == Campaign.COUNT - 1
 	panel(Rect2(48, 220, 624, 830), PAPER, 36)
@@ -413,13 +541,14 @@ func _results() -> void:
 	label_at("Все смены пройдены!" if final else "Смена завершена!", 0, 478, 47, INK, 720)
 	label_at("Заказы 5 / 5     Ходы %d / %d" % [shift.moves, shift.target_moves()], 0, 545, 33, INK, 720)
 	label_at("Подсказок: %d     Рекорд: %d из 3" % [shift.hints, campaign.best[shift.level]], 0, 600, 29, INK, 720, false)
-	var upgrades := ["Видна следующая коробка", "Можно отменить два хода",
-			"Видны две следующие коробки", "Можно отменить три хода",
-			"Открыта последняя смена", "Соберите все 18 звёзд"]
-	var progress_text: String = upgrades[shift.level]
+	var news := ["Видна следующая коробка", "Можно отменить два хода",
+			"Видны две следующие коробки", "Можно отменить три хода"]
+	var progress_text := "Дальше — " + str(Shift.LEVELS[shift.level + 1].title) if not final else "Соберите все 48 звёзд"
+	if shift.level < news.size():
+		progress_text = news[shift.level]
 	if final and campaign.best.count(3) == Campaign.COUNT:
-		progress_text = "Все 18 звёзд собраны!"
-	label_at(progress_text, 0, 683, 31, INK, 720)
+		progress_text = "Все 48 звёзд собраны!"
+	label_at(progress_text, 0, 682, 30, INK, 720)
 	_button(NEXT, "Выбрать смену" if final else "Дальше", true)
 	_button(AGAIN, "Заново", true)
 	if not campaign.gold_theme and ads.available():
@@ -431,10 +560,10 @@ func _guide() -> void:
 	panel(Rect2(36, 140, 648, 913), PAPER, 28)
 	label_at("Как играть", 0, 212, 43, INK, 720)
 	var lines := [
-		["Сборка", "Соберите товары из заказа рядом.", "Соединяйте их сторонами клеток."],
+		["Сборка", "Соедините коробки сторонами.", "Рамки и их значки входят в заказ."],
 		["Ходы", "Лишнюю коробку перенесите в запас.", "«Назад» отменяет ход до отправки."],
-		["С третьей смены", "Соберите заказ на золотой клетке.", "С пятой смены учитывайте её значок."],
-		["Подсказка", "Тяните коробку по стрелке.", "Подсказки бесплатны на всех сменах."],
+		["Особые клетки", "Заполните выделенный контур.", "На «СКАН» положите любую коробку."],
+		["Задания и магазин", "В меню смен есть задания на день.", "Нажмите на монеты для покупок."],
 		["Три звезды", "За смену, за цель по ходам и за игру", "без подсказок — по одной звезде."],
 	]
 	for i in lines.size():

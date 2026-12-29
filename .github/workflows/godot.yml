@@ -17,11 +17,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check out the 0.2.0 baseline for the upgrade test
+      - name: Check out the 0.3.0 baseline for the upgrade test
         if: github.event_name == 'push'
         uses: actions/checkout@v6
         with:
-          ref: d4503297236bed1638b9a1fa85025fa90ea9c665
+          ref: 7e5832c0ae77c49b1d48e734d918a18f36e7fe22
           path: .baseline
           persist-credentials: false
 
@@ -58,3 +58,11 @@ jobs:
       - name: Upgrade in place on Android and verify restored progress
         if: github.event_name == 'push'
         run: bash tests/android_smoke.sh
+
+      - name: Save emulator screenshots
+        if: github.event_name == 'push' && success()
+        uses: actions/upload-artifact@v6
+        with:
+          name: warehouse-screens
+          path: build/screens/*.png
+          retention-days: 7
