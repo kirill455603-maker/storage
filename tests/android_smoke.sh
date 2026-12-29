@@ -5,7 +5,8 @@ if [[ ! -e /dev/kvm ]]; then
     exit 0
 fi
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
-sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+sudo chgrp "$(id -gn)" /dev/kvm
+sudo chmod g+rw /dev/kvm
 image='system-images;android-34;google_apis;x86_64'
 sdkmanager "emulator" "$image" >/dev/null
 echo no | avdmanager create avd --name warehouse --package "$image" --force
