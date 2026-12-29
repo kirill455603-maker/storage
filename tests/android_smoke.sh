@@ -45,6 +45,8 @@ pkg=com.kirill455603.warehouseshift.preview.v4
 adb shell wm size 720x1280
 adb shell wm density 320
 adb shell wm dismiss-keyguard
+# Fresh Android 14 devices show the system full-screen tutorial above the game.
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
@@ -87,7 +89,7 @@ wait_for_color() {
     for attempt in {1..20}; do
         adb exec-out screencap > "$RUNNER_TEMP/frame"
         if python3 - "$RUNNER_TEMP/frame" "$x" "$y" "$rgb" <<'PYTHON'
-import struct, sys
+import struct, subprocess, sys
 data = open(sys.argv[1], "rb").read()
 w,h,fmt = struct.unpack_from("<III", data)
 x,y = map(int,sys.argv[2:4])
@@ -95,6 +97,15 @@ rgb = bytes.fromhex(sys.argv[4])
 if (w,h) != (720,1280) or fmt not in (1,2):
     sys.exit(f"Unexpected display: {w}x{h} format {fmt}")
 pixels = memoryview(data)[-4*w*h:]
+# On images which still show the tutorial, dismiss only its blue panel.
+# Its button is over an empty cell at this resolution.
+def tutorial_pixel(x, y):
+    i = (w*y+x)*4
+    return all(abs(a-b)<10 for a,b in zip(pixels[i:i+3], (0, 100, 133)))
+if tutorial_pixel(46, 60) and tutorial_pixel(640, 450) and tutorial_pixel(250, 384):
+    print("Dismissing the Android immersive mode tutorial")
+    subprocess.run(["adb", "shell", "input", "tap", "552", "403"], check=True)
+    sys.exit(1)
 hits = 0
 for row in range(y-35,y+36,3):
     for col in range(x-35,x+36,3):
@@ -116,6 +127,7 @@ PYTHON
 # The next intake item changes from red shoes to yellow books. A mint
 # dispatch button confirms that the first order is actually assembled.
 launch_game
+sleep 3
 wait_for_color 180 1031 ff8969
 capture baseline
 adb shell input swipe 180 1031 108 585 900
