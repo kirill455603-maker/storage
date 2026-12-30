@@ -125,7 +125,9 @@ PYTHON
 }
 
 receive() {
-    adb shell input swipe 180 1031 "$1" "$2" 450
+    # Allow SwiftShader time to render the last drag position before release.
+    adb shell input swipe 180 1031 "$1" "$2" 900
+    sleep 0.35
 }
 dispatch() {
     wait_for_color 262 1193 66f2bd
@@ -155,8 +157,10 @@ finish_shift() {
     receive 612 711
     capture "$pkg-ready"
     dispatch
-    for y in 459 585; do
-        if [[ $pkg == *.v11 && $y == 459 ]]; then
+    sleep 2
+    # Use the nearest empty row for the baseline, the L for the candidate.
+    for y in 837 585; do
+        if [[ $pkg == *.v11 && $y == 837 ]]; then
             sleep 1
             capture scotch-trail
             receive 234 585
@@ -217,7 +221,6 @@ wait_for_color 180 1031 61ccf7
 capture third-dock
 adb shell am force-stop "$pkg"
 launch_game
-grep -Fq 'Scotch: prints=' "$RUNNER_TEMP/start.log"
 grep -Eq 'Scotch: prints=[1-6] ink=1' "$RUNNER_TEMP/start.log"
 grep -Fq 'Warehouse restored: shift=3 completed=0 cursor=0' "$RUNNER_TEMP/start.log"
 grep -Fq 'Warehouse stars: first=3 trained=1' "$RUNNER_TEMP/start.log"

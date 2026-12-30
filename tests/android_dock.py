@@ -25,7 +25,7 @@ def gesture(action, *args):
 
 for order in ORDERS:
     for source, target in order:
-        gesture("swipe", *center(source), *center(target), 410)
+        gesture("swipe", *center(source), *center(target), 840)
         time.sleep(0.25)
     gesture("tap", 360, 1193)
     time.sleep(1.5)
