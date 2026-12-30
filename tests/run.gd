@@ -29,7 +29,7 @@ func _run() -> void:
 		depot_rewards, depot_controls, depot_migration, cargo_types,
 		new_mechanics, new_pages, training, audio_controls, warehouse_upgrade,
 		delivery_maps, weekly_rewards, route_saves, route_controls, move_records,
-		express_rules, express_saves, express_controls, scotch_trails, scotch_album, cat_and_drag,
+		express_rules, express_saves, express_controls, scotch_trails, scotch_album, cat_and_drag, home_shop,
 	]
 	for test in cases:
 		var before := failures
@@ -1383,5 +1383,45 @@ func cat_and_drag() -> bool:
 	check(restored.restore(data) and restored.haptics, "legacy settings")
 	data.haptics = 1
 	check(not restored.restore(data), "invalid haptic setting")
+	v.free()
+	return true
+
+
+func home_shop() -> bool:
+	var v = Main.instantiate()
+	v.save_path = ""
+	root.add_child(v)
+	tap(v, v.MENU)
+	tap(v, v.tab_rect(v.Tab.DEPOT))
+	tap(v, v.HOME_DOOR)
+	check(v.home, "door opens")
+	var d = v.campaign.depot
+	var wallet = v.campaign.economy
+	wallet.coins = 45
+	tap(v,v.category(3))
+	tap(v,v.offer(1))
+	check(wallet.coins == 45 and d.gifts.is_empty(), "locked toy")
+	tap(v,v.offer(0))
+	check(wallet.coins == 30 and d.wear[3] == 9, "first gift")
+	tap(v,v.offer(0))
+	check(wallet.coins == 30 and d.wear[3] == -1, "free removal")
+	tap(v,v.offer(0))
+	check(wallet.coins == 30 and d.wear[3] == 9, "free re-equip")
+	tap(v,v.BACK)
+	check(not v.home and v.choosing, "back to depot")
+	wallet.coins = 2000
+	check(not d.furnish(2,wallet,11), "rare needs stamps")
+	for i in 27:
+		check(d.furnish(i,wallet,12), "all variants")
+	var restored := Campaign.new()
+	check(restored.restore(JSON.parse_string(JSON.stringify(v.campaign.snapshot()))) and restored.depot.wear == d.wear and restored.depot.gifts.size() == 27, "all items roundtrip")
+	var data = d.snapshot()
+	data.wear[0] = 4
+	check(not d.restore(data), "wrong slot")
+	data.erase("wear")
+	data.erase("gifts")
+	check(d.restore(data) and d.gifts.is_empty(), "legacy depot")
+	for i in 7:
+		check(d.rank_for(d.MILESTONES[i]) == i, "seven tiers")
 	v.free()
 	return true

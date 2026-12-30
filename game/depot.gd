@@ -1,8 +1,8 @@
 extends RefCounted
 
 # Levels follow completed shifts, even when the player replays an earlier shift.
-const LEVELS := ["Гараж", "Малая база", "Терминал", "Логистический парк", "Флагман"]
-const MILESTONES := [0, 1, 4, 10, 18]
+const LEVELS := ["Старый гараж", "Небольшой склад", "Городской склад", "Логистический центр", "Автоматизированный склад", "Международный терминал", "Логистическая империя"]
+const MILESTONES := [0, 1, 4, 10, 18, 26, 34]
 enum Decor { LIGHTS, PLANTS, VAN, SIGN }
 const DECOR := [
 	["Огни рампы", 25],
@@ -53,7 +53,7 @@ func decorate(index: int, wallet: RefCounted) -> bool:
 
 
 func snapshot() -> Dictionary:
-	return {"owned": owned.duplicate(), "enabled": enabled.duplicate(),
+	return {"gifts": gifts.duplicate(), "wear": wear.duplicate(), "owned": owned.duplicate(), "enabled": enabled.duplicate(),
 			"claimed": claimed.duplicate(), "solved_puzzle": solved_puzzle}
 
 
@@ -70,8 +70,58 @@ func restore(data: Variant) -> bool:
 	for i in DECOR.size():
 		if data.enabled[i] and not data.owned[i]:
 			return false
+	var items = data.get("gifts", [])
+	var equipped = data.get("wear", empty_slots())
+	if not valid_home(items, equipped):
+		return false
+	gifts.assign(items)
+	wear.assign(equipped)
 	owned = data.owned.duplicate()
 	enabled = data.enabled.duplicate()
 	claimed = data.claimed.duplicate()
 	solved_puzzle = data.solved_puzzle
+	return true
+
+
+const GROUPS := ["Лежанка", "Домик", "Когтеточка", "Игрушка", "Миска", "Коврик", "Кепка", "Ошейник", "Костюм"]
+const STYLES := ["Мята", "Мандарин", "Звёздная ночь"]
+const PRICES := [15, 55, 120]
+const STAMPS := [0, 3, 12]
+var gifts: Array[int] = []
+var wear: Array[int] = empty_slots()
+
+
+static func empty_slots() -> Array[int]:
+	return [-1,-1,-1,-1,-1,-1,-1,-1,-1]
+
+
+static func valid_home(items: Variant, equipped: Variant) -> bool:
+	if not items is Array or not equipped is Array or equipped.size() != GROUPS.size() or items.size() > 27:
+		return false
+	var seen := {}
+	for item in items + equipped:
+		if typeof(item) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(item) or int(item) != item or item < -1 or item >= 27:
+			return false
+	for item in items:
+		if item < 0 or seen.has(int(item)):
+			return false
+		seen[int(item)] = true
+	for group in GROUPS.size():
+		var id := int(equipped[group])
+		if id != -1 and (not seen.has(id) or floori(id / 3.0) != group):
+			return false
+	return true
+
+
+func furnish(id: int, wallet: RefCounted, prints: int) -> bool:
+	if id < 0 or id >= 27:
+		return false
+	var group := floori(id / 3.0)
+	var tier := id % 3
+	if id not in gifts:
+		if prints < STAMPS[tier] or wallet.coins < PRICES[tier]:
+			return false
+		wallet.coins -= PRICES[tier]
+		gifts.append(id)
+	wear[group] = -1 if wear[group] == id else id
 	return true

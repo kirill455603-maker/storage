@@ -43,7 +43,8 @@ func shrub(x: float, y: float) -> void:
 func depot_scene(rank_index: int, active: Array, factor := 1.0, at := Vector2(360, 496)) -> void:
 	var base := origin() + at - Vector2(360, 496) * factor
 	draw_set_transform(base, 0, Vector2.ONE * factor)
-	var sky := Color("#30436a") if active[Depot.Decor.SIGN] else Color("#81cdec")
+	var night := smoothstep(-0.45, 0.45, -cos(world_time * TAU / 60))
+	var sky := Color("#81cdec").lerp(Color("#25335c"), night)
 	panel(Rect2(38, 334, 644, 323), sky, 28)
 	draw_circle(Vector2(594, 389), 35, PAPER)
 	for i in 14:
@@ -55,7 +56,15 @@ func depot_scene(rank_index: int, active: Array, factor := 1.0, at := Vector2(36
 	draw_rect(Rect2(38, 484, 644, 135), Color("#344b60"))
 	for i in 10:
 		panel(Rect2(57 + i * 63, 616, 39, 5), Color("#aec5ce"), 2)
-	var bays := rank_index + 1
+	if rank_index >= 5:
+		for x in [65, 557]:
+			panel(Rect2(x, 355, 98, 69), INK, 9, MINT, 3)
+			for i in 4:
+				panel(Rect2(x + 10 + i * 21, 367, 14, 38), GOLD if rank_index == 6 else MUTED, 3)
+	if rank_index == 6:
+		for i in 5:
+			star(Vector2(281 + i * 40, 350), 13, GOLD)
+	var bays := mini(rank_index + 1, 5)
 	var width := 116 * bays
 	var left := 360 - width / 2.0
 	panel(Rect2(left - 9, 429, width + 18, 139), Color("#cf7949"), 8)
@@ -66,10 +75,14 @@ func depot_scene(rank_index: int, active: Array, factor := 1.0, at := Vector2(36
 		for j in 3:
 			panel(Rect2(x + 11, 457 + 10 * j, 94, 8), Color("#7697aa"), 2)
 		for j in 3:
-			var bx := x + 23 + (j % 2) * 37
+			var bx := x + 23 + (j % 2) * 37 + 8 * sin(world_time*2 + i)
 			var by := 529 - floori(j / 2.0) * 35
 			panel(Rect2(bx, by, 33, 32), PAINT[(i + j) % 6], 5)
 			panel(Rect2(bx + 12, by, 9, 12), PAPER, 1)
+		for k in 6:
+			var roller := Vector2(x+16+14*k,560)
+			draw_circle(roller,5,MUTED)
+			draw_line(roller,roller+Vector2(4,0).rotated(world_time*4),INK,2)
 		if active[Depot.Decor.LIGHTS]:
 			lights(x + 20, 447, 4, 25)
 	panel(Rect2(left - 17, 562, width + 34, 13), Color("#172732"), 5)
@@ -79,11 +92,12 @@ func depot_scene(rank_index: int, active: Array, factor := 1.0, at := Vector2(36
 	else:
 		panel(Rect2(319, 365, 82, 52), INK, 11)
 		star(Vector2(343, 390), 15, GOLD)
-		label_at(str(bays), 356, 401, 29, PAPER, 35)
+		label_at(str(rank_index + 1), 356, 401, 29, PAPER, 35)
 	if active[Depot.Decor.PLANTS]:
 		for x in [88, 140, 584, 634]:
 			shrub(x, 584)
-	draw_set_transform(base + Vector2(242, 587) * factor, 0, Vector2.ONE * 2.1 * factor)
+	var travel := world_time * 0.52
+	draw_set_transform(base + Vector2(360 - 230 * cos(travel), 592) * factor, 0, Vector2(1 if sin(travel) >= 0 else -1,1) * 1.65 * factor)
 	truck(Vector2.ZERO, MINT if active[Depot.Decor.VAN] else PAPER, INK)
 	if active[Depot.Decor.VAN]:
 		star(Vector2(-12, -5), 7.6, INK)
@@ -100,21 +114,23 @@ func depot_panel(game: RefCounted) -> void:
 		return
 	var rank_index: int = game.rank()
 	depot_scene(rank_index, game.depot.enabled)
+	panel(Rect2(381, 580, 280, 65), INK, 20, GOLD, 3)
+	label_at("Домик Скотча  ›", 381, 621, 27, GOLD, 280)
 	if section == Section.STYLE:
 		_decor_list(game)
 		return
 	panel(Rect2(38, 679, 644, 386), Color("#214458"), 24)
-	label_at(Depot.LEVELS[rank_index], 66, 740, 35, PAPER)
-	label_at("Ур. %d / 5" % (rank_index + 1), 505, 738, 29, GOLD)
+	label_at(Depot.LEVELS[rank_index], 66, 740, 35, PAPER, 427)
+	label_at("Ур. %d / 7" % (rank_index + 1), 505, 738, 29, GOLD)
 	label_at("Доход за заказ", 67, 799, 28, MUTED)
 	coin(Vector2(550, 789), 21)
 	label_at("+%d" % (5 + rank_index), 587, 800, 30, GOLD)
 	for i in Depot.MILESTONES.size():
-		var x := 113 + 123 * i
+		var x := 87 + 91 * i
 		if i > 0:
-			draw_line(Vector2(x - 123, 874), Vector2(x, 874), MINT if i <= rank_index else INK, 11)
+			draw_line(Vector2(x - 91, 874), Vector2(x, 874), MINT if i <= rank_index else INK, 11)
 	for i in Depot.MILESTONES.size():
-		var x := 113 + 123 * i
+		var x := 87 + 91 * i
 		var on := i <= rank_index
 		draw_circle(Vector2(x, 874), 32, MINT if on else INK)
 		star(Vector2(x, 874), 20, INK if on else MUTED)

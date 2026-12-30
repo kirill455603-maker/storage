@@ -1,4 +1,4 @@
-extends "res://game/scotch_view.gd"
+extends "res://game/home_view.gd"
 const NAMES := ["Обувь", "Посуда", "Книги", "Техника", "Цветы", "Подарки"]
 const SLOT := 126
 const FIRST := Vector2(108, 459)
@@ -194,7 +194,7 @@ func _animate_space() -> void:
 	ambient.wait_time = 0.45 if idle > 22 else 0.08
 	if source != NONE:
 		tilt *= 0.48
-	if album or (not choosing and not collection and not helping):
+	if home or (choosing and tab == Tab.DEPOT) or album or (not choosing and not collection and not helping):
 		queue_redraw()
 
 
@@ -239,6 +239,18 @@ func slot_at(pos: Vector2) -> int:
 
 
 func _action_at(pos: Vector2) -> int:
+	if home:
+		if BACK.has_point(pos):
+			return 210
+		if ROOM.has_point(pos):
+			return 211
+		for i in 9:
+			if category(i).has_point(pos):
+				return 220+i
+		for i in 3:
+			if offer(i).has_point(pos):
+				return 230+i
+		return NONE
 	if album:
 		if BACK.has_point(pos):
 			return Action.CAT_BOOK
@@ -305,6 +317,8 @@ func _action_at(pos: Vector2) -> int:
 			if PUZZLE_RESET.has_point(pos) and puzzle.moves > 0:
 				return Action.PAIR_RESET
 		elif tab == Tab.DEPOT:
+			if section != Section.MEDALS and HOME_DOOR.has_point(pos):
+				return 210
 			for i in Section.size():
 				if section_rect(i).has_point(pos):
 					return Action.SECTION + i
@@ -378,6 +392,28 @@ func _activate(action: int) -> void:
 		pair_hint.clear()
 	if action != Action.HINT:
 		advice.clear()
+	if action >= 210:
+		feedback = ""
+		if action == 210:
+			home = not home
+		elif action == 211:
+			visit_time = world_time
+			if campaign.depot.wear[group] < 0:
+				feedback = "Выберите подарок для Скотча"
+			sound.play("meow")
+			return
+		elif action >= 230:
+			if shop_action(group*3+action-230):
+				_save()
+				sound.play("meow")
+			else:
+				sound.play("return")
+			return
+		else:
+			group = action-220
+			visit_time = world_time
+		sound.play("tap")
+		return
 	if action == Action.HAPTICS:
 		campaign.haptics = not campaign.haptics
 		sound.play("tap")
@@ -691,7 +727,7 @@ func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 			pair_hint.clear()
 		elif pressed_action == NONE:
 			var slot := slot_at(pos)
-			if album or collection or helping or choosing or shift.finished() or shift.item_at(slot) == Shift.EMPTY:
+			if home or album or collection or helping or choosing or shift.finished() or shift.item_at(slot) == Shift.EMPTY:
 				return
 			if practice != null and slot != LESSON[step][0]:
 				return
@@ -775,8 +811,17 @@ func _draw() -> void:
 	if helping:
 		_guide()
 		return
+	if home:
+		label_at("Домик Скотча",0,190,42,PAPER,720)
+		label_at("Печати открывают вещи и остаются в альбоме",0,247,25,MUTED,720)
+		label_at("Монеты · %d" % campaign.economy.coins,0,300,30,GOLD,720)
+		cat_room()
+		_button(BACK,"На склад",true)
+		return
 	if choosing:
 		draw_hub()
+		if tab == Tab.DEPOT and section != Section.MEDALS:
+			kitten(Vector2(210+110*sin(world_time*0.68),605),87,3,0.43*sin(world_time*7))
 		if _in_race():
 			var route := campaign.economy.routes[course]
 			drive_board(route, effect_time)
@@ -1316,11 +1361,23 @@ func _results() -> void:
 	elif rank_index + 1 < Depot.LEVELS.size():
 		depot_title = "До уровня «%s» · смен %d" % [Depot.LEVELS[rank_index + 1], Depot.MILESTONES[rank_index + 1] - campaign.cleared]
 	label_at(depot_title, 0, 431, 29, INK, 720)
-	var building := rank_index
-	if milestone and not cargo.is_empty() and effect_time < 0.47:
-		building -= 1
-	depot_scene(building, campaign.depot.enabled, 0.72, Vector2(360, 568))
-	kitten(Vector2(110, 582), 138, 1 if shift.prints else 0)
+	if milestone:
+		var built := smoothstep(0.35,1.15,effect_time) if not cargo.is_empty() else 1.0
+		depot_scene(rank_index-1,campaign.depot.enabled,0.42,Vector2(202,549))
+		depot_scene(rank_index,campaign.depot.enabled,0.42,Vector2(518,549))
+		label_at("Было",80,471,24,INK,244)
+		label_at("Стало",396,471,24,INK,244)
+		if built < 1:
+			var height := 132*(1-built)
+			panel(Rect2(384,482,267,height), INK, 6)
+			for i in 12:
+				var p := Vector2(396+i*21,482+height)
+				draw_line(p-Vector2(5,-6),p+Vector2(5,-6),GOLD,8,true)
+			sparks(Vector2(400+built*230,482+height),built,GOLD)
+		kitten(Vector2(360,568),101,1)
+	else:
+		depot_scene(rank_index, campaign.depot.enabled, 0.72, Vector2(360, 568))
+		kitten(Vector2(110, 582), 138, 1 if shift.prints else 0)
 	for i in 3:
 		paw(Vector2(74 + 26 * i, 665), 12, Color("#d47120") if shift.prints & (1 << i) else Color("#bcaf97"))
 	panel(Rect2(153, 649, 414, 53), INK, 18)
