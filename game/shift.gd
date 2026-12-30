@@ -310,6 +310,9 @@ const EXPRESS := [
 	[22, 31, 29, 33, 26], [17, 31, 26, 28, 25],
 ]
 
+# One permanent print per order 3–5. Last landing belongs to the undoable move.
+var prints := 0
+var last_slot := EMPTY
 var order_start := 0
 var express: Array[bool] = []
 var best_chain := 0
@@ -339,6 +342,7 @@ func _init(index := 0) -> void:
 
 
 func reset() -> void:
+	last_slot = EMPTY
 	express.clear()
 	order_start = 0
 	swap_used = false
@@ -365,6 +369,8 @@ func restore(data: Dictionary) -> void:
 	moves = int(data.get("moves", data.cursor))
 	hints = int(data.get("hints", 0))
 	completed = int(data.completed)
+	prints = int(data.get("prints", 0))
+	last_slot = int(data.get("last_slot", EMPTY))
 	order_start = data.order_start
 	express.assign(data.express)
 	best_chain = data.best_chain
@@ -436,10 +442,11 @@ func move(source: int, target: int) -> bool:
 	# Commit only on drop. A cancelled drag does not change the queue or board.
 	if not can_move(source, target):
 		return false
-	history.append({"board": board.duplicate(), "reserve": reserve, "cursor": cursor,
+	history.append({"last_slot": last_slot, "board": board.duplicate(), "reserve": reserve, "cursor": cursor,
 			"scanned": scanned, "sealed": sealed, "swap_used": swap_used})
 	if history.size() > undo_limit:
 		history.pop_front()
+	last_slot = landing_slot(source, target)
 	moves += 1
 	var item := item_at(source)
 	if source == INTAKE:
@@ -474,6 +481,9 @@ func move(source: int, target: int) -> bool:
 func send() -> bool:
 	if selected.is_empty():
 		return false
+	if trail_ready():
+		prints |= 1 << (completed - 2)
+	last_slot = EMPTY
 	history.clear()
 	for slot in selected:
 		board[slot] = EMPTY
@@ -492,6 +502,7 @@ func undo() -> bool:
 	if history.is_empty():
 		return false
 	var last: Dictionary = history.pop_back()
+	last_slot = last.last_slot
 	board = last.board
 	reserve = last.reserve
 	cursor = last.cursor
@@ -600,6 +611,30 @@ func required_at(slot: int) -> int:
 	return EMPTY
 
 
+func trail() -> Array:
+	if completed < 2 or finished():
+		return []
+	if level == 0:
+		return [[6, 11, 12, 13], [7, 8, 12, 13], [7, 11, 12, 13, 17]][completed - 2]
+	var cells := footprint()
+	if stencil():
+		return [cells[(completed + level + 1) % cells.size()]]
+	return cells
+
+
+func trail_ready() -> bool:
+	if completed < 2 or selected.is_empty():
+		return false
+	var cells := trail()
+	if stencil():
+		return last_slot == cells[0]
+	return cells.size() == selected.size() and cells.all(func(slot): return slot in selected)
+
+
+func print_count() -> int:
+	return (prints & 1) + ((prints >> 1) & 1) + ((prints >> 2) & 1)
+
+
 func _matching(cells: Array[int]) -> Array[int]:
 	if finished() or needs_scan():
 		return []
@@ -619,6 +654,19 @@ func _matching(cells: Array[int]) -> Array[int]:
 			return tiles
 		return []
 	var other: int = footprint().back() if dual() else EMPTY
+	# Prefer a complete paw shape over a second valid neighbouring group.
+	if completed >= 2:
+		var marked := trail()
+		var exact: Array[int] = []
+		var remaining := order().duplicate()
+		for slot in marked:
+			var kind := cells[slot]
+			if kind == EMPTY or remaining[kind] == 0:
+				break
+			remaining[kind] -= 1
+			exact.append(slot)
+		if exact.size() == marked.size() and (dock() == EMPTY or dock() in exact):
+			return exact
 	return find_group(cells, order(), dock(), other)
 
 

@@ -4,6 +4,8 @@ const TRACK := preload("res://game/morning.ogg")
 const RATE := 22050
 # Each partial has a delay, initial frequency, final frequency, duration and level.
 const CUES := {
+	"meow": [[0, 426, 758, 0.17, 0.17], [0.09, 633, 296, 0.39, 0.22],
+			[0.09, 1266, 592, 0.27, 0.07]],
 	"tap": [[0, 545, 735, 0.065, 0.23]],
 	"lift": [[0, 280, 520, 0.105, 0.20]],
 	"drop": [[0, 178, 76, 0.13, 0.39], [0.026, 480, 334, 0.065, 0.14]],

@@ -3,7 +3,14 @@ extends RefCounted
 const Shift := preload("res://game/shift.gd")
 const Economy := preload("res://game/economy.gd")
 const Depot := preload("res://game/depot.gd")
-const VERSION := 7
+const VERSION := 8
+const INKS := [
+	["Мандарин", 0, Color("#ffad55")], ["Мята", 1, Color("#68ffdc")],
+	["Малина", 3, Color("#ff85ac")], ["Лаванда", 9, Color("#cda7ff")],
+	["Лагуна", 24, Color("#61dbff")], ["Золото", 54, Color("#ffdf63")],
+	["Северное сияние", 90, Color("#aafa8a")], ["Радуга", 102, Color.WHITE],
+]
+var ink := 0
 # Name, cumulative personal bests required, sky, floor and dispatch trail.
 const THEMES := [
 	["Терминал", 0, Color("#17445a"), Color("#081a2b"), Color("#66f2bd")],
@@ -142,15 +149,22 @@ func preview_count() -> int:
 	return int(cleared >= 1) + int(cleared >= 3) + int(economy.owned[Economy.Upgrade.FORECAST])
 
 
+func prints_total() -> int:
+	var total := 0
+	for g in shifts:
+		total += g.print_count()
+	return total
+
+
 func snapshot() -> Dictionary:
 	var states := []
 	for i in mini(cleared + 1, COUNT):
 		var g := shifts[i]
-		states.append({"order_start": g.order_start, "express": g.express.duplicate(),
+		states.append({"prints": g.prints, "last_slot": g.last_slot, "order_start": g.order_start, "express": g.express.duplicate(),
 				"best_chain": g.best_chain, "swap_used": g.swap_used,
 				"sealed": g.sealed, "scanned": g.scanned, "moves": g.moves, "hints": g.hints, "completed": g.completed, "cursor": g.cursor,
 				"reserve": g.reserve, "board": g.board.duplicate()})
-	return {"version": VERSION, "theme": theme, "music": music, "sounds": sounds, "trained": trained,
+	return {"ink": ink, "version": VERSION, "theme": theme, "music": music, "sounds": sounds, "trained": trained,
 			 "depot": depot.snapshot(), "economy": economy.snapshot(), "gold_theme": gold_theme, "best": best.duplicate(), "fewest": fewest.duplicate(), "current": current, "cleared": cleared, "shifts": states}
 
 
@@ -228,7 +242,15 @@ static func _read_shift(g: Shift, data: Variant, version := 6) -> bool:
 		streak = streak + 1 if hit else 0
 		if streak > data.best_chain:
 			return false
+	if version < 8:
+		data = data.duplicate()
+		data.prints = 0
+		data.last_slot = Shift.EMPTY
+	if not _integer(data.get("prints"), 0, 7) or not _integer(data.get("last_slot"), -1, Shift.RESERVE):
+		return false
 	g.restore(data)
+	if g.last_slot != Shift.EMPTY and (g.moves <= g.order_start or g.item_at(g.last_slot) == Shift.EMPTY or g.last_slot == Shift.INTAKE):
+		return false
 	if g.completed == 0 and g.order_start != 0:
 		return false
 	if g.finished() and g.order_start != g.moves:
@@ -240,7 +262,7 @@ func restore(data: Variant) -> bool:
 	if not data is Dictionary or not _integer(data.get("version"), 1, VERSION):
 		return false
 	var old := int(data.version) < 3
-	var saved_count: int = [0, OLD_COUNT, OLD_COUNT, 16, 24, 34, 34, COUNT][int(data.version)]
+	var saved_count: int = [0, OLD_COUNT, OLD_COUNT, 16, 24, 34, 34, 34, COUNT][int(data.version)]
 	for key in ["music", "sounds", "trained"]:
 		if not data.get(key, true) is bool:
 			return false
@@ -288,6 +310,8 @@ func restore(data: Variant) -> bool:
 			if g.finished() and g.moves > 0 and (minimum == 0 or minimum > g.moves):
 				return false
 		minima.append(minimum)
+		if i >= data.cleared and g.prints >= (1 << maxi(0, g.completed - 2)):
+			return false
 		if i >= data.cleared and g.best_chain > g.completed:
 			return false
 		points += g.best_chain
@@ -295,6 +319,13 @@ func restore(data: Variant) -> bool:
 	var selected_theme = data.get("theme") if data.version >= 7 else 0
 	if not _integer(selected_theme, 0, THEMES.size() - 1) or points < THEMES[int(selected_theme)][1]:
 		return false
+	var chosen = data.get("ink") if data.version >= 8 else 0
+	var total := 0
+	for g in loaded:
+		total += g.print_count()
+	if not _integer(chosen, 0, INKS.size() - 1) or total < INKS[int(chosen)][1]:
+		return false
+	ink = int(chosen)
 	theme = int(selected_theme)
 	music = data.get("music", true)
 	sounds = data.get("sounds", true)

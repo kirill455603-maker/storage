@@ -29,7 +29,7 @@ func _run() -> void:
 		depot_rewards, depot_controls, depot_migration, cargo_types,
 		new_mechanics, new_pages, training, audio_controls, warehouse_upgrade,
 		delivery_maps, weekly_rewards, route_saves, route_controls, move_records,
-		express_rules, express_saves, express_controls,
+		express_rules, express_saves, express_controls, scotch_trails, scotch_album,
 	]
 	for test in cases:
 		var before := failures
@@ -214,7 +214,7 @@ const AREAS := [
 ]
 
 
-func arrange(g: Shift) -> bool:
+func arrange(g: Shift, follow := false) -> bool:
 	while not g.intake_full() and g.item_at(IN) != EMPTY:
 		for slot in Shift.SIZE:
 			if g.move(IN, slot):
@@ -233,6 +233,8 @@ func arrange(g: Shift) -> bool:
 	for kind in g.order().size():
 		for n in g.order()[kind]:
 			var target: int = (AREAS[g.level] if g.level < 6 else g.route())[used.size()]
+			if follow and g.level == 0 and g.completed >= 2:
+				target = g.trail()[used.size()]
 			if g.item_at(target) != kind:
 				var src := -1
 				for slot in Shift.SIZE:
@@ -1284,5 +1286,66 @@ func express_controls() -> bool:
 	check(v.exchanged == 0 and v.landing == 1, "animate both directions")
 	tap(v, v.UNDO)
 	check(v.shift.charged() and v.shift.board[0] == S, "touch undo restores charge")
+	v.free()
+	return true
+
+
+func scotch_trails() -> bool:
+	var game := Campaign.new()
+	for i in Campaign.COUNT:
+		game.select(i)
+		var g := game.active
+		for j in 5:
+			if not arrange(g, true):
+				return false
+			if j < 2:
+				check(g.trail().is_empty(), "ordinary opening")
+			else:
+				if g.stencil():
+					var slot: int = g.trail()[0]
+					check(g.move(slot, HOLD) and g.move(HOLD, slot), "last paw")
+					check(g.undo() and not g.trail_ready() and g.move(HOLD, slot), "undo last paw")
+				else:
+					check(not Shift.find_group(g.board, g.order(), g.dock(), g.footprint().back() if g.dual() else EMPTY).is_empty(), "legal paw group")
+				check(g.trail_ready(), "paw shift %d order %d" % [i + 1, j + 1])
+				var copy := Campaign.new()
+				check(copy.restore(game.snapshot()) and copy.active.trail_ready(), "keep last landing")
+			check(game.send(), "dispatch paw")
+		check(g.prints == 7, "three unique prints")
+	check(game.prints_total() == 102, "complete album")
+	game.select(0)
+	game.active.reset()
+	for j in 3:
+		check(arrange(game.active, true) and game.send(), "replay")
+	check(game.prints_total() == 102, "no repeat awards")
+	var old := game.snapshot()
+	old.version = 7
+	check(game.restore(old) and game.prints_total() == 0 and game.active.completed == 3, "v7 migration")
+	var corrupt := game.snapshot()
+	corrupt.ink = 7
+	check(not game.restore(corrupt), "locked ink")
+	corrupt = game.snapshot()
+	corrupt.shifts[0].prints = 8
+	check(not game.restore(corrupt), "bad print mask")
+	return true
+
+
+func scotch_album() -> bool:
+	var v = Main.instantiate()
+	v.save_path = ""
+	root.add_child(v)
+	for i in 3:
+		check(arrange(v.shift, true), "prepare paw")
+		v._activate(v.Action.SEND)
+	check(v.stamped, "celebrate first print")
+	for at in [v.PORTRAIT.get_center(), v.PET.get_center(), v.ink_rect(2).get_center()]:
+		touch(v, at, true)
+		touch(v, at, false)
+	check(v.album and v.petting and v.campaign.ink == 0, "pet and keep locked ink")
+	for at in [v.ink_rect(1).get_center(), v.BACK.get_center()]:
+		touch(v, at, true)
+		touch(v, at, false)
+	var restored := Campaign.new()
+	check(not v.album and restored.restore(v.campaign.snapshot()) and restored.ink == 1, "mint equipped")
 	v.free()
 	return true

@@ -49,61 +49,13 @@ func tick(at: Vector2, color: Color, scale_factor := 1.0) -> void:
 			color, 5 * scale_factor, true)
 
 
+const GOODS := preload("res://game/goods.webp")
+
+
 func symbol(kind: int, at: Vector2, factor := 1.0) -> void:
-	draw_set_transform(origin() + at, 0, Vector2.ONE * factor)
-	match kind:
-		0: # Sneaker
-			var shoe := PackedVector2Array([Vector2(-36, 16), Vector2(-34, -19),
-					Vector2(-23, -22), Vector2(-16, -12), Vector2(-7, -13),
-					Vector2(-2, -22), Vector2(17, -4), Vector2(31, 1),
-					Vector2(36, 10), Vector2(36, 17), Vector2(-36, 17)])
-			draw_colored_polygon(shoe, Color.WHITE)
-			draw_polyline(shoe, INK, 4, true)
-			draw_line(Vector2(-35, 8), Vector2(34, 8), INK, 4, true)
-			for i in 3:
-				var p := Vector2(-6 + i * 7, -15 + i * 6)
-				draw_line(p, p + Vector2(-6, 8), INK, 3.5, true)
-		1: # Mug on a saucer
-			draw_arc(Vector2(19, -4), 12, -PI / 2, PI / 2, 20, INK, 10, true)
-			draw_arc(Vector2(19, -4), 12, -PI / 2, PI / 2, 20, Color.WHITE, 4, true)
-			panel(Rect2(-29, -23, 50, 44), Color.WHITE, 10, INK, 4)
-			draw_line(Vector2(-26, -13), Vector2(18, -13), INK, 4)
-			panel(Rect2(-35, 18, 63, 6), INK, 3)
-			draw_circle(Vector2(-4, 2), 7, PAINT[1])
-		2: # Open book
-			for side in [-1, 1]:
-				var page := PackedVector2Array([Vector2(0, -17), Vector2(11 * side, -23),
-						Vector2(33 * side, -23), Vector2(33 * side, 17),
-						Vector2(12 * side, 17), Vector2(0, 23), Vector2(0, -17)])
-				draw_colored_polygon(page, Color.WHITE)
-				draw_polyline(page, INK, 4, true)
-				for y in [-9, 0, 9]:
-					draw_line(Vector2(8 * side, y), Vector2(25 * side, y - 3), INK, 3, true)
-		3: # Headphones
-			draw_arc(Vector2.ZERO, 25, PI, TAU, 26, INK, 12, true)
-			draw_arc(Vector2.ZERO, 25, PI, TAU, 26, Color.WHITE, 5, true)
-			for side in [-1, 1]:
-				panel(Rect2(side * 23 - 10, -5, 20, 32), Color.WHITE, 8, INK, 4)
-				panel(Rect2(side * 23 - 3, 5, 6, 12), PAINT[3], 3)
-		4: # Flowers in a pot
-			draw_line(Vector2(0, -6), Vector2(0, 16), INK, 6)
-			for side in [-1, 1]:
-				draw_line(Vector2(0, 11), Vector2(side * 23, 0), INK, 9, true)
-			for i in 5:
-				var petal := Vector2(0, -12) + Vector2.UP.rotated(TAU * i / 5) * 13
-				draw_circle(petal, 11, INK)
-				draw_circle(petal, 8, Color.WHITE)
-			draw_circle(Vector2(0, -12), 10, INK)
-			draw_circle(Vector2(0, -12), 6, GOLD)
-			panel(Rect2(-16, 10, 32, 21), Color.WHITE, 5, INK, 4)
-		5: # Wrapped gift
-			for side in [-1, 1]:
-				draw_circle(Vector2(side * 11, -18), 13, INK)
-				draw_circle(Vector2(side * 11, -18), 9, Color.WHITE)
-			panel(Rect2(-25, -5, 50, 33), Color.WHITE, 5, INK, 4)
-			panel(Rect2(-30, -14, 60, 14), Color.WHITE, 4, INK, 4)
-			panel(Rect2(-6, -13, 12, 40), GOLD, 2, INK, 3)
-	draw_set_transform(origin())
+	var size := Vector2.ONE * 83 * factor
+	var tile := Vector2(kind % 3, floori(kind / 3.0)) * 192
+	draw_texture_rect_region(GOODS, Rect2(at - size / 2, size), Rect2(tile, Vector2.ONE * 192))
 
 
 func crate(kind: int, center: Vector2, marked := false) -> void:

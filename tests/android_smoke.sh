@@ -39,7 +39,7 @@ until timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; d
 done
 adb shell input keyevent 82
 apk=build/warehouse-preview.apk
-pkg=com.kirill455603.warehouseshift.preview.v10
+pkg=com.kirill455603.warehouseshift.preview.v11
 # Finish display configuration before installing the game. A density change
 # during engine startup can recreate the Android activity.
 adb shell wm size 720x1280
@@ -51,7 +51,7 @@ adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 adb install --no-incremental --no-streaming "$apk"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=10 '
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=11 '
 adb shell am wait-for-broadcast-idle
 
 launch_game() {
@@ -107,8 +107,8 @@ if tutorial_pixel(46, 60) and tutorial_pixel(640, 450) and tutorial_pixel(250, 3
     subprocess.run(["adb", "shell", "input", "tap", "552", "403"], check=True)
     sys.exit(1)
 hits = 0
-for row in range(y-35,y+36,3):
-    for col in range(x-35,x+36,3):
+for row in range(y-44,y+45,3):
+    for col in range(x-44,x+45,3):
         start = (row*w+col)*4
         if all(abs(a-b)<25 for a,b in zip(pixels[start:start+3],rgb)):
             hits += 1
@@ -156,6 +156,28 @@ finish_shift() {
     capture "$pkg-ready"
     dispatch
     for y in 459 585; do
+        if [[ $pkg == *.v11 && $y == 459 ]]; then
+            sleep 1
+            capture scotch-trail
+            receive 234 585
+            receive 234 711
+            receive 360 711
+            receive 486 711
+            wait_for_color 262 1193 66f2bd
+            capture scotch-ready
+            dispatch
+            sleep 1
+            adb shell input tap 68 54
+            wait_for_color 260 1150 66f2bd
+            adb shell input tap 360 237
+            sleep 1
+            adb shell input tap 511 650
+            sleep 1
+            capture scotch-album
+            adb shell input tap 360 1150
+            sleep 1
+            continue
+        fi
         for x in 108 234 360 486; do
             receive "$x" "$y"
         done
@@ -177,6 +199,7 @@ finish_shift() {
     wait_for_color 215 785 66f2bd
 }
 finish_shift
+sleep 1
 capture first-result
 adb shell input tap 360 794
 wait_for_color 180 1031 61ccf7
@@ -194,14 +217,16 @@ wait_for_color 180 1031 61ccf7
 capture third-dock
 adb shell am force-stop "$pkg"
 launch_game
+grep -Fq 'Scotch: prints=' "$RUNNER_TEMP/start.log"
+grep -Eq 'Scotch: prints=[1-6] ink=1' "$RUNNER_TEMP/start.log"
 grep -Fq 'Warehouse restored: shift=3 completed=0 cursor=0' "$RUNNER_TEMP/start.log"
 grep -Fq 'Warehouse stars: first=3 trained=1' "$RUNNER_TEMP/start.log"
 adb shell am force-stop "$pkg"
 
-# Prepare progress, purchases, decor and sound preferences in 0.9.0.
+# Prepare progress, purchases, decor and sound preferences in 0.10.0.
 pkg="$pkg.upgrade"
-adb install --no-incremental --no-streaming "$RUNNER_TEMP/warehouse-0.9.0.apk"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=9 '
+adb install --no-incremental --no-streaming "$RUNNER_TEMP/warehouse-0.10.0.apk"
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=10 '
 adb shell am wait-for-broadcast-idle
 launch_game
 wait_for_color 180 1031 ff8969
@@ -299,7 +324,7 @@ adb shell input tap 520 910
 capture 13-settings
 adb shell am force-stop "$pkg"
 adb install -r --no-incremental --no-streaming "$RUNNER_TEMP/warehouse-upgrade.apk"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=10 '
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=11 '
 adb shell am wait-for-broadcast-idle
 launch_game
 grep -Fq 'Warehouse restored: shift=2 completed=0 cursor=0' "$RUNNER_TEMP/start.log"

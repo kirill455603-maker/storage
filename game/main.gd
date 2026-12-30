@@ -1,5 +1,4 @@
-extends "res://game/express_view.gd"
-const LOGO := preload("res://game/icon.svg")
+extends "res://game/scotch_view.gd"
 const NAMES := ["Обувь", "Посуда", "Книги", "Техника", "Цветы", "Подарки"]
 const SLOT := 126
 const FIRST := Vector2(108, 459)
@@ -39,7 +38,7 @@ var accepted := false
 enum Action { GUIDE, MENU, SEND, NEXT, AGAIN, HINT, UNDO, BONUS,
 	WALLET, MUSIC, SOUNDS, TRAIN, SKIP, PAIR_HINT, PAIR_RESET,
 	TODAY, WEEK, ROUTE_HINT, ROUTE_UNDO, ROUTE_RESET,
-	VISIT = 137, DAILY_LINK, CUP_LINK,
+	VISIT = 137, DAILY_LINK, CUP_LINK, CAT_BOOK, PET_CAT, INK_PICK,
 	TAB = 20, RACE = 26, CLAIM = 30, BUY = 40, SECTION = 50, DECOR = 60,
 	MEDAL = 70, BOOK = 80, PAGE = 82, PICK = 90, EXPRESS = 130, THEME = 131 }
 const NONE := -1
@@ -99,6 +98,7 @@ func _ready() -> void:
 	print_debug("Warehouse express: points=%d theme=%d chain=%d used=%d" % [
 			campaign.express_points(), campaign.theme, shift.chain(), int(shift.swap_used)])
 	print_debug("Warehouse stars: first=%d trained=%d" % [campaign.best[0], int(campaign.trained)])
+	print_debug("Scotch: prints=%d ink=%d" % [campaign.prints_total(), campaign.ink])
 	print_debug("Warehouse ready")
 
 
@@ -153,6 +153,8 @@ func _effect(seconds: float, coins := 0) -> void:
 
 
 func _clear_effect() -> void:
+	stamped = false
+	petting = false
 	effect_length = 0.0
 	cargo.clear()
 	departure = NONE
@@ -165,7 +167,7 @@ func _clear_effect() -> void:
 	congratulating = false
 	accepted = false
 	gain = 0
-	set_process(practice != null or (_first_order() and not choosing and not helping))
+	set_process(not album and (practice != null or (_first_order() and not choosing and not helping)))
 
 
 func _process(delta: float) -> void:
@@ -212,6 +214,17 @@ func slot_at(pos: Vector2) -> int:
 
 
 func _action_at(pos: Vector2) -> int:
+	if album:
+		if BACK.has_point(pos):
+			return Action.CAT_BOOK
+		if PET.has_point(pos):
+			return Action.PET_CAT
+		for i in Campaign.INKS.size():
+			if ink_rect(i).has_point(pos) and campaign.prints_total() >= Campaign.INKS[i][1]:
+				return Action.INK_PICK + i
+		return NONE
+	if not collection and not helping and practice == null and not choosing and PORTRAIT.has_point(pos):
+		return Action.CAT_BOOK
 	if collection:
 		if BACK.has_point(pos):
 			return Action.EXPRESS
@@ -338,6 +351,19 @@ func _activate(action: int) -> void:
 		pair_hint.clear()
 	if action != Action.HINT:
 		advice.clear()
+	if action == Action.CAT_BOOK:
+		album = not album
+		_clear_effect()
+		sound.play("tap")
+		return
+	if action == Action.PET_CAT or action >= Action.INK_PICK:
+		if action >= Action.INK_PICK:
+			campaign.ink = action - Action.INK_PICK
+			_save()
+		petting = true
+		sound.play("meow")
+		_effect(0.82)
+		return
 	if action not in [Action.SEND, Action.SOUNDS]:
 		sound.play("tap")
 	if action in [Action.VISIT, Action.DAILY_LINK, Action.CUP_LINK]:
@@ -479,7 +505,11 @@ func _activate(action: int) -> void:
 						_effect(0.84)
 				return
 			var points := campaign.express_points()
+			var before := shift.prints
 			if campaign.send():
+				stamped = shift.prints != before
+				if stamped:
+					sound.play("meow")
 				campaign.trained = true
 				var total := campaign.express_points()
 				for i in Campaign.THEMES.size():
@@ -488,7 +518,7 @@ func _activate(action: int) -> void:
 				sound.play("finish" if shift.finished() else "dispatch")
 				if shift.charged():
 					sound.play("reward")
-				_effect(1.25 if shift.finished() or shift.charged() else 0.84, campaign.last_gain)
+				_effect(1.72 if stamped else 1.25 if shift.finished() or shift.charged() else 0.84, campaign.last_gain)
 		Action.NEXT:
 			if not campaign.select(shift.level + 1):
 				page = floori(shift.level / float(PER_PAGE))
@@ -607,7 +637,7 @@ func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 			pair_hint.clear()
 		elif pressed_action == NONE:
 			var slot := slot_at(pos)
-			if collection or helping or choosing or shift.finished() or shift.item_at(slot) == Shift.EMPTY:
+			if album or collection or helping or choosing or shift.finished() or shift.item_at(slot) == Shift.EMPTY:
 				return
 			if practice != null and slot != LESSON[step][0]:
 				return
@@ -671,6 +701,10 @@ func _draw() -> void:
 	background(campaign.gold_theme and campaign.theme == 0, Campaign.THEMES[campaign.theme])
 	# Keep the play area centered on taller phones and wider tablets.
 	draw_set_transform(origin())
+	if album:
+		cat_album(minf(1, effect_time / 0.82) if petting else 0.0)
+		_button(BACK, "Вернуться", true)
+		return
 	if not collection:
 		_header()
 	if save_failed:
@@ -739,6 +773,17 @@ func _draw() -> void:
 		animated.y -= 9 * absf(sin(t * TAU)) * (1 - t)
 		crate(shift.item_at(landing), animated, landing in shift.selected)
 	_marks()
+	if practice == null:
+		for slot in shift.trail():
+			var spot := center(slot)
+			var small: bool = shift.board[slot] != Shift.EMPTY or slot == shift.scanner()
+			if small:
+				spot += Vector2(-36, -34)
+			var r := 15.0 if small else 28.0
+			var color := dye(campaign.ink, slot)
+			draw_circle(spot, r + 6, INK)
+			draw_circle(spot, r + 4, Color(color, 0.15))
+			paw(spot, r, color)
 	var dock := shift.dock()
 	if dock != NONE and shift.selected.is_empty():
 		var at := center(dock)
@@ -861,8 +906,10 @@ func _overlay() -> void:
 		else:
 			var trail: Color = Campaign.THEMES[campaign.theme][4]
 			dispatch_effect(cargo, t, Color("#27d8de") if campaign.depot.enabled[Depot.Decor.VAN] else trail, trail)
-			if practice == null:
+			if practice == null and not stamped:
 				express_toast(t)
+		if stamped:
+			cat_jump(t)
 	if gain != 0:
 		var y := 202.0 - 76.0 * sin(t * PI * 0.5)
 		panel(Rect2(430, y - 28, 147, 56), INK, 24, GOLD, 2)
@@ -880,7 +927,10 @@ func _header() -> void:
 		hub_label(GUIDE, "?", false)
 		return
 	panel(MENU, Color("#204659"), 22, MINT if campaign.depot.enabled[Depot.Decor.SIGN] else Color.TRANSPARENT, 3)
-	draw_texture_rect(LOGO, Rect2(33, 25, 74, 74), false)
+	var pose := 1 if stamped or shift.trail_ready() else 0
+	kitten(Vector2(68, 54), 96, pose, 0.6 * sin(pulse * TAU / 1.6) if is_processing() else 0.0)
+	panel(Rect2(24, 88, 88, 29), INK, 13)
+	label_at("Скотч", 24, 110, 21, GOLD, 88)
 	label_at("Склад на смене", 111, 55, 27, PAPER)
 	label_at("Смена %d / %d" % [shift.level + 1, Campaign.COUNT], 111, 91, 26, GOLD)
 	for y in [49, 63, 77]:
@@ -1023,9 +1073,20 @@ func _floor() -> void:
 	elif (shift.level == 0 and shift.cursor == 0 and shift.board[6] == Shift.Item.SHOES
 			and shift.board[7] == Shift.Item.CUP):
 		hint = "Перетащите обувь с приёмки"
+	if practice == null and not shift.trail().is_empty() and advice.is_empty() and not shift.needs_scan() and (landing == NONE or accepted):
+		if shift.trail_ready():
+			hint = "Скотч доволен! Отправляйте заказ"
+		elif ready_to_send:
+			hint = "Можно отправить или собрать на лапках"
+			if shift.stencil():
+				hint = "Для печати верните коробку на лапку"
+		elif shift.stencil():
+			hint = "Бонус Скотча · Последнюю на лапку"
+		else:
+			hint = "Бонус Скотча · Соберите заказ на лапках"
 	label_at(hint, 0, 365, 26 if hint.length() > 35 else 30, MINT if ready_to_send else MUTED, 720, false)
 	panel(Rect2(26, 390, 668, 535), Color("#091c29"), 27)
-	panel(Rect2(26, 377, 668, 538), Color("#416275"), 27, Color("#587c8a"), 3)
+	panel(Rect2(26, 377, 668, 538), Color("#396679"), 27, Color("#587c8a"), 3)
 	for slot in Shift.SIZE:
 		var pos := center(slot)
 		var rect := Rect2(pos - Vector2(59, 59), Vector2(118, 118))
@@ -1038,7 +1099,7 @@ func _floor() -> void:
 			label_at("×", pos.x - 59, pos.y + 13, 42, MUTED, 118)
 			continue
 		var rotor: bool = slot in shift.layout.get("rotor", [])
-		panel(rect, Color("#594931") if rotor else Color("#173244"), 15, GOLD if rotor else Color("#132b3b"), 3)
+		panel(rect, Color("#594931") if rotor else Color("#15374a"), 15, GOLD if rotor else Color("#132b3b"), 3)
 		panel(Rect2(pos - Vector2(51, 51), Vector2(102, 7)), Color("#102936"), 4)
 		panel(Rect2(pos + Vector2(-46, 45), Vector2(92, 4)), Color("#28495b"), 2)
 		draw_line(pos - Vector2(9, 0), pos + Vector2(9, 0), Color("#305163"), 4)
@@ -1184,6 +1245,9 @@ func _results() -> void:
 	if milestone and not cargo.is_empty() and effect_time < 0.47:
 		building -= 1
 	depot_scene(building, campaign.depot.enabled, 0.72, Vector2(360, 568))
+	kitten(Vector2(110, 582), 138, 1 if shift.prints else 0)
+	for i in 3:
+		paw(Vector2(74 + 26 * i, 665), 12, Color("#d47120") if shift.prints & (1 << i) else Color("#bcaf97"))
 	panel(Rect2(153, 649, 414, 53), INK, 18)
 	coin(Vector2(194, 675), 17)
 	label_at("+%d за каждый заказ" % (Economy.ORDER_PAY + rank_index), 208, 685, 26, GOLD, 332)
