@@ -56,9 +56,6 @@ func begin(date: int) -> void:
 	if date <= day:
 		return
 	day = date
-	if day - last_win > 1:
-		streak = 0
-		last_win = -1
 	var pool: Array = _choices[4 + day % 5]
 	start = pool[floori(day / 5.0) % pool.size()]
 	best = 0
@@ -135,7 +132,7 @@ func restore(data: Variant) -> bool:
 	if data.streak == 0:
 		if data.last_win != -1 or data.best != 0:
 			return false
-	elif data.last_win != day - int(data.best == 0) or data.streak > data.last_win + 1:
+	elif data.last_win > day or (data.last_win == day) != (data.best > 0) or data.streak > data.last_win + 1:
 		return false
 	board = data.board
 	moves = int(data.moves)

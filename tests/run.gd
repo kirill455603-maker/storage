@@ -179,6 +179,8 @@ func input_events() -> bool:
 	view.size = Vector2(720, 1550)
 	var start: Vector2 = view.center(IN)
 	var end: Vector2 = view.center(5)
+	check(view.slot_at(Vector2(28, 380)) == 0 and view.slot_at(Vector2(692, 913)) == 19, "snap rim to corner")
+	check(view.slot_at(Vector2(21, 390)) == -1, "reject outside rim")
 	touch(view, start, true)
 	touch(view, end, false, 1)
 	check(view.source == IN, "second finger ignored")
@@ -364,6 +366,17 @@ func shift_menu() -> bool:
 			return false
 		tap(view, view.ACTION)
 	check(view.shift.finished(), "result screen")
+	var balance: int = view.campaign.economy.coins
+	tap(view, view.VISIT)
+	check(view.choosing and view.tab == view.Tab.DEPOT and view.section == view.Section.STYLE, "first decor shortcut")
+	tap(view, view.BACK)
+	tap(view, view.DAILY_LINK)
+	check(view.tab == view.Tab.PUZZLE, "daily puzzle shortcut")
+	tap(view, view.BACK)
+	tap(view, view.CUP_LINK)
+	check(view.tab == view.Tab.DAILY and view.weekly and view.course == -1, "weekly shortcut")
+	tap(view, view.BACK)
+	check(view.shift.finished() and view.campaign.economy.coins == balance, "return to results safely")
 	tap(view, view.NEXT)
 	check(view.shift.level == 1 and not view.shift.finished(), "continue")
 	touch(view, view.center(IN), true)
@@ -409,8 +422,8 @@ func hint_playthrough() -> bool:
 					return false
 			check(g.suggest().is_empty() and g.send(), "follow hints to delivery")
 		check(g.finished(), "hints complete shift %d" % (i + 1))
-		if i > 0:
-			check(g.chain() == 5, "all express goals reachable in shift %d" % (i + 1))
+		check(g.chain() == 5, "all express goals reachable in shift %d" % (i + 1))
+		check(g.stars() == 3, "legal route within star target for shift %d" % (i + 1))
 	return true
 
 
@@ -524,6 +537,12 @@ func daily_tasks() -> bool:
 	check(w.ready(2), "alternative daily box goal")
 	var copy := Campaign.Economy.new()
 	check(copy.restore(JSON.parse_string(JSON.stringify(w.snapshot()))) and copy.ready(2), "persist progress")
+	var expected := w.coins
+	for i in 3:
+		if w.ready(i):
+			expected += w.PAY[i]
+	check(w.refresh(20005) and w.coins == expected, "missed day auto-credits outstanding rewards")
+	check(not w.refresh(20005) and w.coins == expected, "no repeat payout")
 	return true
 
 
@@ -701,7 +720,7 @@ func puzzle_rewards() -> bool:
 	check(not w.refresh(19999) and p.solved(), "rollback cannot reopen rewards")
 	check(w.refresh(20001) and p.streak == 1 and p.best == 0, "yesterday's streak carried over")
 	check(solve_daily(w) and p.streak == 2 and w.coins == 60, "perfect first win")
-	check(w.refresh(20003) and p.streak == 0 and w.coins == 60, "missed day keeps coins")
+	check(w.refresh(20003) and p.streak == 2 and w.coins == 60, "missed day keeps solved count and coins")
 	return true
 
 
@@ -924,28 +943,37 @@ func training() -> bool:
 	var v := Main.instantiate()
 	v.save_path = path
 	root.add_child(v)
-	check(v.practice != null and v.step == 0, "fresh installation starts training")
+	check(v._first_order() and v.practice == null, "new player starts in the campaign")
 	touch(v, v.center(IN), true)
 	touch(v, v.center(5), false)
-	check(v.step == 0 and v.shift.cursor == 0, "training rejects unrelated moves")
-	for pair in [[IN, HOLD], [HOLD, 5], [], [15, 12], [IN, 14], []]:
+	check(v.shift.selected.size() == 3 and v.shift.hints == 0, "one drag prepares first dispatch")
+	v.free()
+	v = Main.instantiate()
+	v.save_path = path
+	root.add_child(v)
+	check(v._first_order() and v.shift.moves == 1, "resume guided order before dispatch")
+	tap(v, v.ACTION)
+	tap(v, v.ACTION)
+	check(v.campaign.trained and v.shift.completed == 1, "first order counted exactly once")
+	check(v.campaign.economy.coins == 5 and v.available_medal(), "tutorial pays and earns medal")
+	v.free()
+	v = Main.instantiate()
+	v.save_path = path
+	root.add_child(v)
+	check(not v._first_order() and v.shift.completed == 1, "resume at second order")
+	var old: Dictionary = v.campaign.snapshot()
+	tap(v, v.GUIDE)
+	tap(v, v.TRAIN)
+	check(v.practice != null and v.shift.completed == 0, "manual replay")
+	for pair in [[IN, 5], [], [15, 12], [IN, 14], []]:
 		if pair.is_empty():
 			tap(v, v.ACTION)
 		else:
 			touch(v, v.center(pair[0]), true)
 			touch(v, v.center(pair[1]), false)
-	check(v.practice == null and v.campaign.trained and v.congratulating, "complete six steps")
-	check(v.shift.moves == 0 and v.campaign.economy.coins == 0 and not v.available_medal(), "no campaign rewards")
-	v.free()
-	v = Main.instantiate()
-	v.save_path = path
-	root.add_child(v)
-	check(v.practice == null, "training does not repeat on startup")
-	check(v.shift.move(IN, 5) and v.campaign.send(), "set progress")
-	var old: Dictionary = v.campaign.snapshot()
+	check(v.congratulating and v.campaign.snapshot() == old, "replay cannot farm rewards")
 	tap(v, v.GUIDE)
 	tap(v, v.TRAIN)
-	check(v.practice != null and v.shift.completed == 0, "manual replay")
 	tap(v, v.WALLET)
 	check(v.practice == null and v.campaign.snapshot() == old, "skip without touching save")
 	v.free()

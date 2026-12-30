@@ -11,17 +11,17 @@ env:
 jobs:
   test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
-      - name: Check out the 0.8.0 baseline for the upgrade test
+      - name: Check out the 0.9.0 baseline for the upgrade test
         if: github.event_name == 'push'
         uses: actions/checkout@v6
         with:
-          ref: 185ec5967b2344a37ef9ee4f75063ef190a6ba92
+          ref: 772712ed52979e75d0533e1130fcb2c0454eab84
           path: .baseline
           persist-credentials: false
 
@@ -55,7 +55,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Upgrade in place on Android and verify restored progress
+      - name: Check first run and in-place update on Android
         if: github.event_name == 'push'
         run: bash tests/android_smoke.sh
 

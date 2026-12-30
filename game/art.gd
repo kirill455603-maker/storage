@@ -35,7 +35,11 @@ func label_at(value: String, x: float, y: float, pixels: int, color: Color,
 	var font: Font = bold if heavy else ThemeDB.fallback_font
 	var start := x
 	if center_width > 0:
-		start += (center_width - font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x) / 2
+		var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+		if width > center_width - 8:
+			pixels = maxi(14, floori(pixels * (center_width - 8) / width))
+			width = font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+		start += (center_width - width) / 2
 	draw_string(font, Vector2(roundf(start), y), value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, color)
 
 
@@ -131,9 +135,9 @@ func crate(kind: int, center: Vector2, marked := false) -> void:
 	if marked:
 		panel(Rect2(center - Vector2(60, 62), Vector2(120, 124)), Color.TRANSPARENT, 20, MINT, 6)
 		var badge := center + Vector2(41, -42)
-		draw_circle(badge, 20, INK)
-		draw_circle(badge, 17, MINT)
-		tick(badge, INK, 0.85)
+		draw_circle(badge, 23, INK)
+		draw_circle(badge, 19, MINT)
+		tick(badge, INK, 1.0)
 
 
 func truck(at: Vector2, color: Color, ground: Color) -> void:
@@ -206,8 +210,15 @@ func dispatch_effect(cargo: Array, t: float, paint := MINT, streak_color := MINT
 		for i in 3:
 			var p := stop + Vector2(-60, i * 13 - 15)
 			draw_line(p, p - Vector2(40 + i * 9, 0), streak_color, 5, true)
-		panel(Rect2(stop - Vector2(56, 42), Vector2(112, 84)), INK, 25, streak_color, 3)
-		truck(stop, paint, INK)
+		var zoom := 1.0 + 1.25 * smoothstep(0.34, 0.55, t)
+		stop.y -= 4 * sin(t * TAU * 4)
+		draw_set_transform(origin() + stop, 0, Vector2.ONE * zoom)
+		panel(Rect2(-33, 17, 74, 9), Color(0, 0, 0, 0.32), 5)
+		truck(Vector2.ZERO, paint, INK)
+		panel(Rect2(-27, -16, 31, 23), INK, 3)
+		tick(Vector2(-12, -4), paint, 0.76)
+		draw_circle(Vector2(30, 6), 3, PAPER)
+		draw_set_transform(origin())
 
 
 func confetti(t: float) -> void:

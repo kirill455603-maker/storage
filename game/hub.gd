@@ -159,7 +159,7 @@ func _daily() -> void:
 			coin(Vector2(526, y + 113), 20)
 			label_at("+%d" % Economy.PAY[i], 554, y + 125, 29, INK if ready else GOLD)
 			label_at("Забрать" if ready else "В работе", 463, y + 164, 25, INK if ready else MUTED, 195)
-	label_at("Награды можно забрать до конца дня", 0, 1060, 27, MUTED, 720, false)
+	label_at("В полночь награды зачислятся сами", 0, 1060, 27, MUTED, 720, false)
 
 
 func _shop() -> void:
@@ -198,7 +198,7 @@ func puzzle_cell(pos: Vector2) -> int:
 
 func _puzzle() -> void:
 	label_at("Сортировка", 43, 278, 36, PAPER)
-	label_at("Дней подряд · %d" % puzzle.streak, 370, 276, 27, GOLD, 316)
+	label_at("Решено дней · %d" % puzzle.streak, 370, 276, 27, GOLD, 316)
 	label_at("Ходы  %d     ·     Минимум  %d" % [puzzle.moves, puzzle.target()], 0, 325, 29, MUTED, 720, false)
 	for i in 3:
 		var x := puzzle_center(i).x

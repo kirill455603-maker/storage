@@ -39,7 +39,7 @@ until timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; d
 done
 adb shell input keyevent 82
 apk=build/warehouse-preview.apk
-pkg=com.kirill455603.warehouseshift.preview.v9
+pkg=com.kirill455603.warehouseshift.preview.v10
 # Finish display configuration before installing the game. A density change
 # during engine startup can recreate the Android activity.
 adb shell wm size 720x1280
@@ -50,8 +50,8 @@ adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
-adb install --no-incremental --no-streaming "$RUNNER_TEMP/warehouse-0.8.0.apk"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=8 '
+adb install --no-incremental --no-streaming "$apk"
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=10 '
 adb shell am wait-for-broadcast-idle
 
 launch_game() {
@@ -124,36 +124,6 @@ PYTHON
     return 1
 }
 
-# The next intake item changes from red shoes to yellow books. A mint
-# dispatch button confirms that the first order is actually assembled.
-launch_game
-sleep 3
-wait_for_color 180 1031 ff8969
-# The 0.8.0 baseline starts with practice on a clean device.
-adb shell input tap 507 58
-wait_for_color 180 1031 ff8969
-sleep 1
-capture baseline
-adb shell input swipe 180 1031 108 585 900
-wait_for_color 262 1193 66f2bd
-adb shell input tap 360 1193
-wait_for_color 180 1031 ffd45e
-wait_for_color 262 1193 375566
-capture baseline-shipped
-adb shell am force-stop "$pkg"
-launch_game
-grep -Fq 'Warehouse restored: shift=1 completed=1 cursor=1' "$RUNNER_TEMP/start.log"
-adb shell am force-stop "$pkg"
-# Require a real package replacement. Never clear or reinstall after a failure.
-adb install -r --no-incremental --no-streaming "$apk"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=9 '
-adb shell am wait-for-broadcast-idle
-launch_game
-grep -Fq 'Warehouse restored: shift=1 completed=1 cursor=1' "$RUNNER_TEMP/start.log"
-grep -Fq 'Warehouse wallet: coins=5 history=0 claimed=0' "$RUNNER_TEMP/start.log"
-
-# Finish the first shift using the same fixed deliveries as the rule tests.
-wait_for_color 180 1031 ffd45e
 receive() {
     adb shell input swipe 180 1031 "$1" "$2" 450
 }
@@ -162,31 +132,86 @@ dispatch() {
     adb shell input tap 360 1193
     sleep 1
 }
-sleep 2
-capture 01-board
-adb shell input swipe 108 837 360 711 450
-receive 612 711
-capture 02-ready
+
+# Start the distributed APK with its own clean data and follow the real tutorial.
+launch_game
+wait_for_color 180 1031 ff8969
+capture first-launch
+receive 108 585
+wait_for_color 262 1193 66f2bd
+capture first-ready
 dispatch
-for y in 459 585; do
-    for x in 108 234 360 486; do
-        receive "$x" "$y"
-    done
-    if [[ $y == 585 ]]; then
-        # The two on-target orders after migration enable a one-move swap.
-        wait_for_color 108 585 ffd45e
-        adb shell input swipe 108 585 234 585 550
-        wait_for_color 108 585 61ccf7
-        capture express-swap
-        adb shell input tap 590 1193
-        wait_for_color 108 585 ffd45e
-    fi
+wait_for_color 180 1031 ffd45e
+adb shell am force-stop "$pkg"
+launch_game
+grep -Fq 'Warehouse restored: shift=1 completed=1 cursor=1' "$RUNNER_TEMP/start.log"
+grep -Fq 'Warehouse wallet: coins=5 history=0 claimed=0' "$RUNNER_TEMP/start.log"
+grep -Fq 'Warehouse stars: first=0 trained=1' "$RUNNER_TEMP/start.log"
+wait_for_color 180 1031 ffd45e
+
+finish_shift() {
+    capture "$pkg-board"
+    adb shell input swipe 108 837 360 711 450
+    receive 612 711
+    capture "$pkg-ready"
     dispatch
-done
-for x in 108 234 360 486 612; do
-    receive "$x" 711
-done
+    for y in 459 585; do
+        for x in 108 234 360 486; do
+            receive "$x" "$y"
+        done
+        if [[ $y == 585 ]]; then
+            # The express streak enables a one-move swap.
+            wait_for_color 108 585 ffd45e
+            adb shell input swipe 108 585 234 585 550
+            wait_for_color 108 585 61ccf7
+            capture "$pkg-express-swap"
+            adb shell input tap 590 1193
+            wait_for_color 108 585 ffd45e
+        fi
+        dispatch
+    done
+    for x in 108 234 360 486 612; do
+        receive "$x" 711
+    done
+    dispatch
+    wait_for_color 215 785 66f2bd
+}
+finish_shift
+capture first-result
+adb shell input tap 360 794
+wait_for_color 180 1031 61ccf7
+capture second-start
+receive 540 1031
+wait_for_color 540 1031 61ccf7
+capture second-reserve
+receive 108 459
+wait_for_color 262 1193 66f2bd
+capture second-ready
 dispatch
+# Complete shift two via ordinary drags and open the first gold dock.
+python3 tests/android_dock.py
+wait_for_color 180 1031 61ccf7
+capture third-dock
+adb shell am force-stop "$pkg"
+launch_game
+grep -Fq 'Warehouse restored: shift=3 completed=0 cursor=0' "$RUNNER_TEMP/start.log"
+grep -Fq 'Warehouse stars: first=3 trained=1' "$RUNNER_TEMP/start.log"
+adb shell am force-stop "$pkg"
+
+# Prepare progress, purchases, decor and sound preferences in 0.9.0.
+pkg="$pkg.upgrade"
+adb install --no-incremental --no-streaming "$RUNNER_TEMP/warehouse-0.9.0.apk"
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=9 '
+adb shell am wait-for-broadcast-idle
+launch_game
+wait_for_color 180 1031 ff8969
+adb shell input tap 507 58
+sleep 1
+receive 108 585
+wait_for_color 262 1193 66f2bd
+dispatch
+wait_for_color 180 1031 ffd45e
+finish_shift
 capture 03-result
 adb shell input tap 355 190
 wait_for_color 360 1145 66f2bd
@@ -211,7 +236,7 @@ fi
 adb shell am force-stop "$pkg"
 launch_game
 grep -Fq 'Warehouse restored: shift=1 completed=5 cursor=15' "$RUNNER_TEMP/start.log"
-grep -Fq 'Warehouse express: points=4 theme=1 chain=4 used=0' "$RUNNER_TEMP/start.log"
+grep -Fq 'Warehouse express: points=5 theme=1 chain=5 used=0' "$RUNNER_TEMP/start.log"
 # 5 orders × 5 + 20 first win + 15 daily reward - 45 for extra undo.
 grep -Fq 'Warehouse wallet: coins=15 history=1 claimed=1' "$RUNNER_TEMP/start.log"
 
@@ -272,12 +297,33 @@ wait_for_color 115 911 ffcd68
 adb shell input tap 180 910
 adb shell input tap 520 910
 capture 13-settings
+adb shell am force-stop "$pkg"
+adb install -r --no-incremental --no-streaming "$RUNNER_TEMP/warehouse-upgrade.apk"
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=10 '
+adb shell am wait-for-broadcast-idle
+launch_game
+grep -Fq 'Warehouse restored: shift=2 completed=0 cursor=0' "$RUNNER_TEMP/start.log"
+grep -Fq 'Warehouse stars: first=3 trained=1' "$RUNNER_TEMP/start.log"
+grep -Fq 'Warehouse wallet: coins=35 history=1 claimed=1' "$RUNNER_TEMP/start.log"
+grep -Fq 'Warehouse depot: level=2 lights=1 medal=1' "$RUNNER_TEMP/start.log"
+grep -Fq 'Warehouse sound: music=0 effects=0' "$RUNNER_TEMP/start.log"
+grep -Fq 'Warehouse puzzle: solved=1 streak=1' "$RUNNER_TEMP/start.log"
+grep -Fq 'Warehouse express: points=5 theme=1' "$RUNNER_TEMP/start.log"
+wait_for_color 180 1031 61ccf7
+capture upgraded-board
+adb shell input tap 185 60
+sleep 1
+adb shell input tap 633 175
+wait_for_color 633 175 ffcd68
+capture upgraded-depot
+adb shell input tap 360 1145
+wait_for_color 180 1031 61ccf7
+adb shell input tap 650 60
+wait_for_color 115 911 ffcd68
 adb shell input tap 360 1015
 wait_for_color 180 1031 ff8969
 capture 14-training
-adb shell input swipe 180 1031 540 1031 550
-wait_for_color 540 1031 ff8969
-adb shell input swipe 540 1031 108 585 550
+receive 108 585
 dispatch
 adb shell input swipe 108 837 360 711 550
 receive 612 711

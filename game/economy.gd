@@ -63,6 +63,10 @@ func drive(index: int, direction: int) -> int:
 func refresh(date: int) -> bool:
 	if date <= day:
 		return false
+	# Settle completed tasks before replacing the previous day's goals.
+	if day >= 0:
+		for i in PAY.size():
+			claim(i)
 	if routes.is_empty() or week(day) != week(date):
 		_start_week(date)
 	day = date

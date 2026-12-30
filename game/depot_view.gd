@@ -40,7 +40,9 @@ func shrub(x: float, y: float) -> void:
 	panel(Rect2(x - 21, y - 16, 42, 9), Color("#ffae76"), 3)
 
 
-func depot_scene(rank_index: int, active: Array) -> void:
+func depot_scene(rank_index: int, active: Array, factor := 1.0, at := Vector2(360, 496)) -> void:
+	var base := origin() + at - Vector2(360, 496) * factor
+	draw_set_transform(base, 0, Vector2.ONE * factor)
 	var sky := Color("#30436a") if active[Depot.Decor.SIGN] else Color("#81cdec")
 	panel(Rect2(38, 334, 644, 323), sky, 28)
 	draw_circle(Vector2(594, 389), 35, PAPER)
@@ -81,11 +83,11 @@ func depot_scene(rank_index: int, active: Array) -> void:
 	if active[Depot.Decor.PLANTS]:
 		for x in [88, 140, 584, 634]:
 			shrub(x, 584)
-	draw_set_transform(origin() + Vector2(242, 587), 0, Vector2(2.1, 2.1))
+	draw_set_transform(base + Vector2(242, 587) * factor, 0, Vector2.ONE * 2.1 * factor)
 	truck(Vector2.ZERO, MINT if active[Depot.Decor.VAN] else PAPER, INK)
-	draw_set_transform(origin())
 	if active[Depot.Decor.VAN]:
-		star(Vector2(217, 576), 16, INK)
+		star(Vector2(-12, -5), 7.6, INK)
+	draw_set_transform(origin())
 
 
 func depot_panel(game: RefCounted) -> void:

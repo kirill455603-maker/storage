@@ -23,8 +23,9 @@ func express_badge() -> void:
 	panel(EXPRESS_BADGE.grow(-6), INK, 17)
 	bolt(Vector2(245, 163), MINT if shift.charged() else color)
 	var value := "%d/%d" % [shift.moves - shift.order_start, shift.express_limit()]
-	var title := "Обмен ×1  " if shift.charged() else "Экспресс  "
-	label_at(title + value, 262, 171, 22 if value.length() <= 5 else 17, color, 212)
+	var title := "Обмен ×1" if shift.charged() else "Экспресс"
+	label_at(title, 260, 170, 23, color, 125)
+	label_at(value, 383, 171, 26, PAPER, 97)
 
 
 func next_ticket() -> void:
@@ -49,7 +50,14 @@ func next_ticket() -> void:
 func express_result() -> void:
 	panel(EXPRESS_RESULT, INK, 24, GOLD, 3)
 	bolt(Vector2(138, 189), GOLD, 1.25)
-	label_at("Лучшая серия  %d / 5" % shift.best_chain, 168, 199, 27, PAPER)
+	label_at("Лучшая серия  %d / 5" % shift.best_chain, 167, 182, 25, PAPER)
+	var points := campaign.express_points()
+	var goal := "Все темы открыты"
+	for entry in Campaign.THEMES:
+		if points < entry[1]:
+			goal = "«%s»  %d/%d" % [entry[0], points, entry[1]]
+			break
+	label_at(goal, 163, 214, 21, MUTED, 305)
 	label_at("Темы  ›", 465, 199, 26, GOLD, 137)
 
 
@@ -98,7 +106,7 @@ func express_toast(t: float) -> void:
 	var chain := shift.chain()
 	if chain == 0:
 		return
-	var caption := "Экспресс!"
+	var caption := "Ещё один экспресс — и обмен!"
 	if chain > 1:
 		caption = "Серия ×%d  ·  Обмен готов" % chain
 	if unlocked_theme >= 0:

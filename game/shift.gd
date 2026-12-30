@@ -20,73 +20,85 @@ const G := Item.GIFTS
 const LEVELS := [
 	{
 		"title": "Приёмка", "blocked": [],
+		"tip": "Соберите заказ из соседних коробок",
 		"orders": [[2, 1, 0], [0, 1, 2], [2, 1, 1], [1, 2, 1], [2, 1, 2]],
 		"start": {6: S, 7: C, 13: B, 15: C},
 		"queue": [S, B, S, B, C, S, B, C, C, S, B, S, C, B, S],
 	},
 	{
 		"title": "Первый затор", "blocked": [7],
+		"tip": "Отложите чашку для второго заказа",
 		"orders": [[1, 1, 2], [2, 2, 0], [1, 0, 3], [2, 1, 1], [1, 2, 2]],
-		"start": {1: B, 5: C, 9: S, 12: S, 18: C},
+		"start": {1: B, 5: C, 6: S, 12: S, 18: C},
 		"queue": [C, B, B, B, C, S, S, C, B, B, B, S, C, B, S, S],
 	},
 	{
 		"title": "Узкий проход", "blocked": [6, 13],
+		"tip": "Включите клетку со звездой в заказ",
 		"orders": [[3, 0, 1], [1, 2, 2], [0, 3, 1], [2, 1, 2], [1, 3, 1]],
-		"start": {0: C, 4: C, 8: B, 11: S, 16: B, 19: S},
+		"start": {1: S, 2: S, 3: B, 8: C, 11: B, 17: C},
 		"queue": [C, B, B, S, S, S, B, C, B, C, S, C, C, B, S, C, C],
 	},
 	{
 		"title": "Пересорт", "blocked": [3, 7, 16],
+		"tip": "Звезда смещается после отправки",
 		"orders": [[2, 3, 0], [1, 1, 3], [3, 1, 1], [0, 3, 2], [2, 1, 2]],
 		"start": {0: S, 4: B, 6: C, 9: S, 10: B, 13: B, 18: C},
 		"queue": [B, S, B, C, B, S, S, C, S, C, C, C, B, C, S, C, S, B],
 	},
 	{
 		"title": "Час пик", "blocked": [1, 8, 11, 18],
+		"tip": "На золотую клетку нужен товар со значка",
 		"orders": [[3, 1, 1], [0, 3, 2], [2, 0, 3], [2, 3, 1], [1, 2, 3]],
-		"start": {0: B, 3: S, 5: C, 7: B, 9: S, 12: B, 15: C, 19: C},
+		"start": {5: S, 6: S, 7: C, 10: B, 3: B, 9: C, 14: B, 19: C},
 		"queue": [B, B, S, B, S, C, C, B, B, S, B, S, S, C, C, B, C, C, S],
 	},
 	{
 		"title": "Полный склад", "blocked": [2, 6, 9, 13, 16],
+		"tip": "Оставьте проход к золотой рамке",
 		"orders": [[1, 4, 1], [3, 1, 2], [0, 2, 4], [3, 2, 1], [2, 2, 3]],
 		"start": {0: S, 3: C, 5: B, 7: B, 10: C, 12: S, 14: S, 17: B, 19: C},
 		"queue": [S, C, B, S, S, S, C, B, C, C, B, B, B, B, B, B, S, C, C, S, C, C],
 	},
 	{
 		"title": "Два причала", "blocked": [0, 9, 15, 19], "mode": "dual",
+		"tip": "Соедините две рамки одной группой",
 		"orders": [[2, 2, 2], [1, 3, 2], [3, 2, 1], [2, 2, 3], [1, 4, 2]],
-		"start": {10: C, 11: B, 2: B, 12: B, 3: C, 5: S, 4: C, 7: B},
+		"start": {6: S, 7: C, 8: C, 11: B, 17: B, 3: B, 5: C, 14: B},
 		"queue": [B, B, S, C, B, S, B, C, C, C, B, C, B, S, S, S, S, C, C, C, C, S, C, S],
 	},
 	{
 		"title": "Переправа", "blocked": [2, 5, 9, 16, 19], "mode": "dual",
+		"tip": "Займите оба берега и свяжите их",
 		"orders": [[3, 1, 2], [2, 3, 1], [1, 2, 4], [3, 3, 1], [2, 2, 3]],
 		"start": {4: C, 17: C, 15: B, 14: S, 13: S, 3: B, 12: B, 8: C, 7: C},
 		"queue": [C, S, S, C, C, S, B, C, C, B, B, B, C, S, S, B, S, S, B, B, S, C, B, S],
 	},
 	{
 		"title": "По контуру", "blocked": [2, 7, 10, 17], "mode": "zone",
+		"tip": "Заполните голубой контур целиком",
 		"orders": [[1, 3, 2], [4, 1, 1], [2, 3, 2], [1, 2, 4], [3, 3, 2]],
-		"start": {11: S, 12: C, 6: S, 19: S, 1: C, 14: C, 0: S, 9: B, 13: S, 5: C},
+		"start": {0: S, 1: S, 6: C, 11: C, 12: B, 9: C, 4: S, 8: C, 16: S, 19: S},
 		"queue": [C, S, B, C, B, B, B, C, C, B, B, B, S, C, C, C, B, C, S, S, S, S, B, B],
 	},
 	{
 		"title": "Поворот", "blocked": [0, 5, 10, 14, 18], "mode": "zone",
+		"tip": "Начните с изгиба контура",
 		"orders": [[2, 2, 3], [2, 2, 3], [3, 2, 2], [1, 3, 3], [2, 4, 1]],
 		"start": {6: S, 19: S, 11: S, 15: C, 9: C, 8: C, 16: C, 2: S},
 		"queue": [B, C, S, B, B, B, S, C, C, C, B, B, B, B, C, B, S, C, B, S, C, C, S, S, B, B, C],
 	},
 	{
 		"title": "Контроль", "blocked": [1, 5, 12, 19], "mode": "scan",
+		"tip": "Поставьте любую коробку на сканер",
 		"scanner": 10,
 		"orders": [[2, 2, 3], [2, 3, 2], [3, 1, 3], [1, 4, 2], [3, 3, 2]],
-		"start": {11: B, 6: B, 10: C, 17: B, 8: B, 9: C, 16: S, 4: B, 15: C},
+		"start": {4: S, 3: C, 8: C, 7: B, 6: B, 11: B, 14: C, 9: B, 15: B},
 		"queue": [C, B, S, B, C, S, B, B, S, C, C, S, C, C, C, S, S, S, S, B, S, C, C, C, S, B, B],
 	},
 	{
 		"title": "Инспекция", "blocked": [0, 3, 5, 12, 17], "mode": "scan_dual",
+		"tip": "Сканируйте и соедините обе рамки",
 		"scanner": 16,
 		"orders": [[3, 3, 1], [1, 4, 2], [2, 3, 2], [3, 2, 3], [1, 3, 4]],
 		"start": {16: B, 11: C, 7: B, 15: B, 19: S, 14: B, 6: S, 2: B, 9: C, 1: C},
@@ -94,18 +106,21 @@ const LEVELS := [
 	},
 	{
 		"title": "По адресам", "blocked": [1, 5, 10, 19], "mode": "sort",
+		"tip": "У каждой клетки свой товар",
 		"orders": [[1, 2, 4], [3, 2, 2], [2, 3, 3], [4, 1, 3], [3, 3, 2]],
-		"start": {16: S, 4: B, 8: B, 14: B, 17: B, 2: S, 7: S, 15: C},
+		"start": {9: S, 8: C, 13: B, 12: B, 7: B, 3: B, 16: S, 15: S},
 		"queue": [B, B, C, S, B, C, B, S, B, B, C, C, S, C, C, S, S, C, B, B, B, S, B, C, S, S, S, C, S, C],
 	},
 	{
 		"title": "Маршруты", "blocked": [1, 4, 10, 11, 18], "mode": "sort",
+		"tip": "Разложите товары по двум веткам",
 		"orders": [[2, 4, 1], [3, 3, 2], [3, 2, 3], [1, 3, 4], [4, 2, 2]],
 		"start": {12: B, 13: S, 19: C, 14: C, 16: S, 0: C, 15: B, 3: B, 7: S},
 		"queue": [B, S, C, C, S, C, B, C, C, B, C, C, S, B, C, S, S, C, B, S, C, S, B, B, B, C, S, B, S, S],
 	},
 	{
 		"title": "Ночной рейс", "blocked": [1, 3, 10, 14, 19], "mode": "scan_zone",
+		"tip": "Сканируйте и заполните контур",
 		"scanner": 11,
 		"orders": [[3, 2, 3], [1, 3, 4], [2, 4, 2], [4, 2, 2], [3, 3, 3]],
 		"start": {13: C, 8: B, 5: B, 7: S, 11: S, 16: S, 2: C, 0: S, 15: C, 6: C},
@@ -113,6 +128,7 @@ const LEVELS := [
 	},
 	{
 		"title": "Главный узел", "blocked": [0, 4, 5, 9, 17], "mode": "scan_sort",
+		"tip": "Сначала сканер, затем адреса",
 		"scanner": 15,
 		"orders": [[3, 3, 2], [2, 2, 4], [1, 4, 3], [4, 1, 4], [2, 3, 4]],
 		"start": {15: B, 2: C, 16: C, 14: B, 11: S, 3: C, 8: B, 13: C},
@@ -120,108 +136,126 @@ const LEVELS := [
 	},
 	{
 		"title": "Электроника", "blocked": [0, 4, 5, 16], "mode": "zone",
+		"tip": "Наушники можно ставить внутри контура",
 		"orders": [[2, 1, 3, 2], [2, 2, 3, 1], [3, 3, 1, 2], [3, 2, 2, 2], [2, 3, 3, 1]],
-		"start": {1: B, 19: S, 17: T, 18: S, 10: B, 3: T, 15: C, 12: B, 7: B},
+		"start": {1: S, 6: S, 11: C, 12: B, 13: B, 8: B, 7: T, 15: B, 17: T},
 		"queue": [C, S, B, C, T, S, C, S, B, T, S, S, C, C, C, T, T, B, C, T, B, S, S, S, B, B, S, B, C, T, S, C, C, B],
 	},
 	{
 		"title": "Громче", "blocked": [0, 2, 9, 14, 18], "mode": "sort",
+		"tip": "Найдите адрес техники на поле",
 		"orders": [[3, 1, 3, 1], [2, 3, 3, 1], [1, 2, 3, 3], [3, 3, 2, 1], [3, 1, 2, 3]],
 		"start": {11: B, 8: T, 15: C, 10: B, 17: S, 5: B, 19: B, 13: C, 16: S},
 		"queue": [S, C, S, B, S, C, T, T, B, T, S, T, B, B, C, S, B, B, C, C, T, C, B, C, T, S, S, S, T, T, C, B, B, S, S],
 	},
 	{
 		"title": "Оранжерея", "blocked": [0, 2, 5, 15, 19], "mode": "zone",
+		"tip": "Оставьте в контуре место для цветов",
 		"orders": [[1, 3, 3, 1, 1], [2, 1, 2, 2, 2], [3, 1, 2, 1, 2], [1, 1, 2, 2, 3], [1, 3, 1, 2, 2]],
-		"start": {8: C, 12: B, 9: T, 6: B, 3: C, 11: C, 18: F, 17: S, 16: S},
+		"start": {10: S, 11: C, 6: C, 7: C, 12: B, 9: B, 8: T, 18: F, 16: S},
 		"queue": [S, B, B, T, F, C, B, S, B, T, F, C, B, T, F, S, B, F, F, S, F, T, C, S, T, T, C, B, F, T, F, B, S, C, F, C],
 	},
 	{
 		"title": "Букеты", "blocked": [4, 6, 9, 15, 19], "mode": "scan_zone", "scanner": 14,
+		"tip": "Проведите цветы через сканер",
 		"orders": [[2, 1, 2, 3, 1], [1, 1, 1, 3, 3], [2, 1, 2, 2, 2], [1, 3, 1, 1, 3], [1, 2, 2, 2, 3]],
 		"start": {18: F, 13: C, 10: T, 1: S, 2: T, 5: B, 16: B, 0: T, 11: T},
 		"queue": [T, S, S, B, C, T, F, B, S, F, F, T, F, B, C, S, F, F, T, F, C, T, C, C, B, T, C, F, S, B, F, F, C, S, B, F, T],
 	},
 	{
 		"title": "Сюрприз", "blocked": [1, 3, 5, 14, 17], "mode": "sort",
+		"tip": "Подарки отмечены розовым бантом",
 		"orders": [[1, 1, 1, 2, 2, 2], [1, 2, 2, 1, 1, 2], [1, 2, 2, 1, 1, 2], [3, 2, 2, 1, 1, 1], [2, 2, 1, 2, 1, 2]],
-		"start": {9: S, 4: G, 6: C, 15: T, 7: T, 8: F, 19: F, 0: F, 2: B},
+		"start": {9: S, 8: C, 7: B, 6: T, 11: T, 12: F, 13: F, 18: G, 0: F},
 		"queue": [B, G, T, B, G, S, G, B, C, C, C, T, B, G, F, C, B, S, G, S, F, C, B, S, G, T, B, S, S, C, F, S, C, G, T, C, T, G],
 	},
 	{
 		"title": "Ярмарка", "blocked": [0, 4, 9, 10, 17], "mode": "scan_zone", "scanner": 15,
+		"tip": "Сверьте все шесть видов с накладной",
 		"orders": [[3, 1, 1, 1, 2, 1], [2, 1, 1, 1, 2, 2], [2, 1, 3, 2, 1, 1], [1, 1, 3, 1, 1, 3], [2, 2, 2, 2, 1, 1]],
 		"start": {12: C, 13: S, 18: S, 19: F, 3: S, 15: T, 5: F, 14: G, 6: S},
 		"queue": [B, G, F, B, G, T, F, T, C, S, C, S, F, B, G, B, S, G, G, B, T, T, B, S, C, B, G, G, B, B, F, C, T, B, S, C, S, F, T],
 	},
 	{
 		"title": "Карусель", "blocked": [0, 4, 8, 12, 19], "mode": "scan_sort", "scanner": 14,
+		"tip": "Просканируйте груз до расстановки",
 		"orders": [[1, 2, 1, 2, 1, 2], [3, 1, 1, 2, 2, 1], [2, 2, 2, 1, 1, 2], [1, 2, 1, 3, 1, 2], [1, 2, 2, 1, 1, 3]],
-		"start": {16: T, 1: C, 10: G, 18: F, 15: S, 13: C, 17: T, 6: G, 7: B},
+		"start": {2: S, 7: C, 6: C, 5: B, 10: T, 11: T, 16: F, 17: G, 18: G},
 		"queue": [G, B, C, S, T, S, S, F, S, B, F, T, G, C, S, T, G, F, C, F, C, B, C, S, B, G, T, T, B, C, G, T, S, B, C, G, F, G, T, G],
 	},
 	{
 		"title": "Мегасклад", "blocked": [0, 4, 5, 9, 19], "mode": "scan_sort", "scanner": 15,
+		"tip": "Оставьте место у сканера для обмена",
 		"orders": [[1, 2, 3, 1, 1, 2], [1, 2, 1, 1, 3, 2], [2, 1, 2, 1, 2, 2], [3, 2, 1, 2, 1, 1], [2, 1, 2, 3, 1, 1]],
 		"start": {14: B, 13: B, 12: C, 1: B, 2: C, 15: G, 10: F, 6: S, 8: C},
 		"queue": [F, T, G, F, T, C, B, S, G, T, C, G, F, F, G, B, S, F, B, G, C, S, G, S, T, F, C, S, B, B, G, T, S, B, S, T, S, T, C, T, F],
 	},
 	{
 		"title": "Две печати", "blocked": [0, 5, 10, 19], "mode": "zone", "scanner": 15, "seal": 4,
+		"tip": "Займите печати по порядку от 1 до 2",
 		"orders": [[2, 1, 3, 1, 2, 1], [2, 1, 2, 1, 2, 2], [2, 2, 2, 1, 1, 2], [3, 1, 1, 1, 2, 2], [2, 2, 2, 2, 2, 1]],
-		"start": {3: F, 8: B, 17: C, 2: S, 9: B, 6: B, 16: F, 12: S, 14: B},
+		"start": {6: S, 7: S, 8: C, 11: B, 12: B, 13: B, 17: F, 18: F, 2: B},
 		"queue": [G, G, T, B, S, F, C, T, F, B, B, G, S, G, G, S, C, T, F, B, S, S, C, S, T, G, F, C, F, S, T, G, S, T, G, F, C, B, F, C, S, B],
 	},
 	{
 		"title": "Проверка", "blocked": [5, 10, 14, 15], "mode": "sort", "scanner": 4, "seal": 19,
+		"tip": "Две печати и точные адреса",
 		"orders": [[3, 1, 2, 1, 1, 2], [3, 1, 1, 1, 1, 3], [2, 3, 1, 1, 2, 1], [3, 3, 1, 1, 1, 2], [1, 2, 1, 3, 1, 3]],
 		"start": {0: S, 7: B, 1: F, 11: B, 12: C, 4: S, 13: T, 16: S, 17: S},
 		"queue": [C, G, G, S, G, T, F, B, G, T, C, S, G, S, C, C, F, B, S, C, C, G, F, S, B, S, G, C, G, T, F, B, S, F, T, S, T, G, C, G, G, T, C],
 	},
 	{
 		"title": "Отражение", "blocked": [4, 5, 9, 14], "mode": "zone", "mirror": true,
+		"tip": "После отправки контур отразится",
 		"orders": [[2, 1, 2, 2, 1, 2], [1, 2, 2, 2, 2, 1], [2, 1, 3, 1, 2, 2], [3, 1, 1, 2, 2, 2], [3, 2, 1, 3, 1, 1]],
-		"start": {6: B, 2: B, 7: T, 12: F, 16: G, 1: C, 3: S, 19: T, 11: C},
+		"start": {3: S, 8: C, 13: B, 12: B, 11: T, 6: T, 1: F, 2: G, 16: C},
 		"queue": [G, G, S, T, S, T, B, F, B, G, T, F, C, S, F, S, G, B, F, B, F, F, B, C, S, B, S, S, G, C, T, C, S, T, G, S, G, T, S, B, C, T, T, F],
 	},
 	{
 		"title": "Два крыла", "blocked": [0, 4, 10, 15], "mode": "sort", "mirror": true,
+		"tip": "Адреса поменяются местами",
 		"orders": [[2, 3, 2, 1, 1, 1], [1, 2, 2, 1, 3, 2], [1, 2, 2, 1, 3, 2], [1, 2, 3, 1, 3, 1], [3, 1, 3, 2, 1, 1]],
 		"start": {16: C, 1: C, 9: F, 17: T, 5: B, 12: B, 18: S, 14: S, 7: B},
 		"queue": [G, C, G, C, T, F, G, C, B, S, C, F, F, F, F, B, G, G, S, B, C, B, S, F, T, F, F, T, B, C, B, F, T, B, G, C, B, F, S, S, G, T, B, S, C],
 	},
 	{
 		"title": "Вращение", "blocked": [0, 4, 5, 14], "mode": "zone", "rotor": [1, 2, 7, 6],
+		"tip": "Приёмка вращает золотую платформу",
 		"orders": [[1, 1, 3, 1, 2, 3], [1, 2, 3, 1, 3, 1], [1, 1, 3, 2, 3, 1], [3, 2, 1, 2, 1, 2], [1, 2, 2, 2, 3, 1]],
-		"start": {16: B, 13: B, 19: G, 17: S, 8: B, 3: F, 10: G, 6: G, 1: C},
+		"start": {1: S, 2: C, 3: B, 8: B, 7: B, 6: G, 11: G, 12: G, 13: F},
 		"queue": [T, G, F, T, B, F, S, C, F, F, B, B, S, C, B, B, T, T, B, F, C, G, T, S, F, F, F, B, T, C, C, G, G, T, F, S, S, B, F, T, C, C, G, B, S, F],
 	},
 	{
 		"title": "На орбите", "blocked": [4, 10, 14, 15], "mode": "sort", "rotor": [7, 8, 13, 12],
+		"tip": "Заполняйте адреса после поворота",
 		"orders": [[2, 1, 2, 1, 2, 3], [3, 2, 1, 1, 2, 2], [1, 3, 2, 1, 2, 2], [3, 1, 3, 1, 1, 2], [1, 3, 1, 3, 2, 2]],
 		"start": {8: G, 6: F, 17: F, 0: S, 5: C, 7: B, 11: G, 9: T, 16: G},
 		"queue": [S, S, S, B, T, G, G, F, C, S, B, C, B, F, C, F, B, G, S, C, C, G, B, G, T, F, S, B, F, T, S, B, S, T, T, G, C, B, T, S, G, C, G, F, C, F, C],
 	},
 	{
 		"title": "Оттиск", "blocked": [0, 4, 10, 15], "mode": "zone", "scanner": 5, "seal": 9, "mirror": true,
+		"tip": "После двух печатей сверьте контур",
 		"orders": [[1, 1, 2, 2, 3, 2], [2, 2, 1, 3, 2, 1], [1, 3, 1, 3, 1, 2], [3, 3, 2, 2, 1, 1], [2, 1, 2, 3, 2, 2]],
 		"start": {19: F, 17: C, 9: T, 3: B, 12: S, 16: F, 11: T, 18: G, 13: F},
 		"queue": [T, C, B, G, T, G, C, S, F, F, S, S, F, B, T, C, T, C, C, G, T, G, C, B, T, B, T, C, S, G, B, C, F, T, G, S, S, S, C, S, B, F, F, T, G, T, T, B],
 	},
 	{
 		"title": "Ротор", "blocked": [4, 9, 10, 15], "mode": "sort", "scanner": 0, "seal": 14, "rotor": [11, 12, 17, 16],
+		"tip": "Переносы с поля не крутят платформу",
 		"orders": [[2, 1, 2, 3, 2, 1], [1, 1, 3, 3, 2, 1], [1, 3, 2, 3, 2, 1], [1, 2, 3, 1, 3, 2], [1, 2, 1, 2, 3, 3]],
 		"start": {0: F, 3: B, 5: F, 14: C, 19: G, 6: T, 17: S, 1: B, 2: T},
 		"queue": [B, F, T, S, S, T, T, T, C, G, B, B, F, B, F, C, T, T, F, S, C, C, T, F, B, B, G, C, C, B, B, S, G, F, T, S, F, F, G, F, C, G, T, C, G, T, G, F, B],
 	},
 	{
 		"title": "Калейдоскоп", "blocked": [0, 5, 9, 10], "mode": "zone", "scanner": 15, "seal": 19, "mirror": true, "rotor": [12, 13, 18, 17],
+		"tip": "Следите за отражением и поворотом",
 		"orders": [[3, 1, 3, 1, 2, 1], [2, 1, 1, 2, 3, 3], [2, 3, 1, 3, 2, 1], [2, 3, 3, 1, 1, 2], [2, 1, 1, 3, 2, 3]],
 		"start": {8: T, 15: B, 1: S, 19: G, 6: F, 16: S, 11: B, 4: S, 7: F},
 		"queue": [F, S, B, C, G, T, T, F, B, F, S, C, F, C, G, G, F, T, S, C, S, G, T, T, B, F, B, C, T, G, S, G, C, C, C, B, G, F, S, B, T, F, S, T, S, G, T, C, G, B],
 	},
 	{
 		"title": "Высший класс", "blocked": [0, 5, 9, 19], "mode": "sort", "scanner": 15, "seal": 4, "mirror": true, "rotor": [6, 7, 12, 11],
+		"tip": "Две печати, поворот и смена адресов",
 		"orders": [[1, 3, 1, 2, 2, 3], [2, 2, 2, 1, 2, 3], [3, 3, 1, 1, 3, 1], [3, 2, 1, 3, 1, 2], [2, 3, 2, 3, 1, 1]],
 		"start": {12: G, 13: B, 6: G, 4: T, 11: S, 3: F, 16: F, 14: C, 1: C},
 		"queue": [G, T, C, C, T, B, F, S, G, C, F, G, G, S, F, S, B, T, F, B, G, F, C, C, C, F, C, S, S, S, S, T, T, G, B, S, T, F, S, G, C, S, C, G, T, T, B, B, T, C, C],
@@ -265,14 +299,14 @@ const ROUTES := [
 # Per-order targets, checked against a complete legal route in hint_playthrough.
 # These measure moves since dispatch, independent of the shift's star target.
 const EXPRESS := [
-	[2, 3, 5, 5, 6], [6, 7, 5, 8, 4], [8, 5, 7, 5, 7], [8, 8, 5, 6, 6],
-	[8, 5, 7, 6, 9], [6, 8, 8, 10, 7], [6, 6, 9, 8, 7], [9, 6, 10, 6, 9],
-	[9, 7, 10, 11, 8], [11, 11, 10, 15, 8], [7, 7, 8, 9, 12], [9, 9, 8, 8, 10],
+	[2, 3, 5, 5, 6], [4, 8, 6, 9, 6], [8, 5, 7, 5, 7], [8, 8, 5, 6, 6],
+	[7, 8, 8, 7, 9], [6, 8, 8, 10, 7], [6, 8, 9, 8, 7], [9, 6, 10, 6, 9],
+	[9, 7, 10, 11, 8], [11, 11, 10, 15, 8], [6, 9, 13, 9, 13], [9, 9, 8, 8, 10],
 	[10, 12, 9, 13, 9], [9, 10, 15, 12, 11], [13, 14, 17, 12, 10], [15, 10, 14, 16, 14],
-	[8, 15, 10, 11, 13], [8, 13, 16, 17, 14], [9, 14, 14, 16, 13], [12, 14, 16, 22, 18],
-	[11, 16, 17, 21, 11], [14, 17, 18, 16, 15], [14, 17, 20, 16, 16], [14, 21, 17, 20, 13],
-	[14, 20, 21, 17, 18], [17, 22, 20, 24, 18], [13, 20, 19, 16, 14], [12, 22, 22, 20, 18],
-	[16, 20, 28, 22, 22], [18, 25, 29, 26, 32], [15, 19, 19, 24, 18], [20, 24, 30, 34, 23],
+	[4, 15, 10, 11, 13], [8, 13, 16, 17, 14], [9, 14, 14, 16, 13], [12, 14, 16, 22, 18],
+	[5, 16, 17, 21, 11], [14, 17, 18, 16, 15], [5, 19, 20, 16, 16], [14, 21, 17, 20, 13],
+	[11, 20, 21, 17, 18], [17, 22, 20, 24, 18], [13, 20, 19, 16, 14], [12, 22, 22, 20, 18],
+	[13, 20, 28, 22, 22], [18, 25, 29, 26, 32], [15, 19, 19, 24, 18], [20, 24, 30, 34, 23],
 	[22, 31, 29, 33, 26], [17, 31, 26, 28, 25],
 ]
 
@@ -504,7 +538,11 @@ func dock_item() -> int:
 
 
 func target_moves() -> int:
-	return 2 * (layout.start.size() + layout.queue.size()) + move_bonus
+	# A full express route should also qualify for the shift's move star.
+	var budget := 0
+	for limit in EXPRESS[level]:
+		budget += limit
+	return maxi(2 * (layout.start.size() + layout.queue.size()), budget) + move_bonus
 
 
 func stars() -> int:
@@ -620,9 +658,18 @@ func suggest() -> Array[int]:
 		for kind in order().size():
 			if board.count(kind) + int(reserve == kind) < order()[kind]:
 				return [INTAKE, _free_except(EMPTY)]
+	# Park the extra mug so the book behind it can complete the left cluster.
+	if level == 1 and moves == 0 and board[6] == S:
+		return [INTAKE, RESERVE]
 	var path := route()
-	if level == 0 and completed == 1:
-		path = [12, 13, 14]
+	if level == 0:
+		if completed == 1:
+			path = [12, 13, 14]
+		elif completed >= 2 and item_at(INTAKE) != EMPTY:
+			# The final three batches arrive in order. Preserve their order on the belt.
+			var received := SIZE - board.count(EMPTY)
+			if reserve == EMPTY and received < path.size() and can_move(INTAKE, path[received]):
+				return [INTAKE, path[received]]
 	var fixed := []
 	for kind in order().size():
 		for n in order()[kind]:
