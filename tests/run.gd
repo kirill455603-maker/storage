@@ -29,7 +29,7 @@ func _run() -> void:
 		depot_rewards, depot_controls, depot_migration, cargo_types,
 		new_mechanics, new_pages, training, audio_controls, warehouse_upgrade,
 		delivery_maps, weekly_rewards, route_saves, route_controls, move_records,
-		express_rules, express_saves, express_controls, scotch_trails, scotch_album, cat_and_drag, home_shop, mischief_test, journal_test, celebration_test, mixer_test, balance_model,
+		express_rules, express_saves, express_controls, scotch_trails, scotch_album, cat_and_drag, home_shop, mischief_test, journal_test, celebration_test, mixer_test, balance_model, accessibility_test,
 	]
 	for test in cases:
 		var before := failures
@@ -1602,4 +1602,29 @@ func balance_model() -> bool:
 	check(game.cleared==100 and base==7035,"100 shifts without purchases")
 	check(shopper.economy.owned.count(true)==4 and shopper.depot.owned.count(true)==4 and shopper.depot.gifts.size()==27,"all upgrades affordable")
 	check(gap<=8 and last_buy>=75 and last_buy<=100,"regular upgrades")
+	return true
+
+
+func accessibility_test() -> bool:
+	var v = Main.instantiate()
+	v.save_path = ""
+	root.add_child(v)
+	tap(v,v.GUIDE)
+	tap(v,v.MIX)
+	tap(v,v.PARTICLES)
+	tap(v,v.MOTION)
+	var copy := Campaign.new()
+	check(copy.restore(v.campaign.snapshot()) and copy.reduced and not copy.effects,"visual settings persist")
+	v.go_back()
+	check(v.helping and not v.mixing,"back from settings")
+	v.go_back()
+	check(not v.helping,"back from guide")
+	tap(v,v.MENU)
+	v.go_back()
+	check(not v.choosing,"back from menu")
+	v.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	for dims in [Vector2(720,1280),Vector2(720,1600),Vector2(960,1280)]:
+		v.size = dims
+		check(Rect2(Vector2.ZERO,dims).encloses(Rect2(v.origin(),Vector2(720,1280))),"safe canvas")
+	v.free()
 	return true

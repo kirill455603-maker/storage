@@ -32,6 +32,10 @@ const LESSON := [
 var sound := preload("res://game/sound.gd").new()
 var audio_started := false
 var mixing := false
+const MOTION := Rect2(42,950,310,95)
+const PARTICLES := Rect2(368,950,310,95)
+var last_back := -5000
+var paused_at := 0.0
 const MIX := Rect2(429,151,233,73)
 var step := 0
 var congratulating := false
@@ -76,6 +80,7 @@ var pressed_action := NONE
 
 func _ready() -> void:
 	super()
+	get_tree().quit_on_go_back = false
 	ads.changed.connect(queue_redraw)
 	ads.earned.connect(_bonus)
 	if ProjectSettings.get_setting("warehouse/ads/enabled", false) and Engine.has_singleton("WarehouseAds"):
@@ -113,6 +118,8 @@ func _ready() -> void:
 	print_debug("Warehouse stars: first=%d trained=%d" % [campaign.best[0], int(campaign.trained)])
 	print_debug("Scotch: prints=%d ink=%d" % [campaign.prints_total(), campaign.ink])
 	print_debug("Warehouse ready")
+	if OS.has_feature("android") and OS.is_debug_build():
+		clock.timeout.connect(_profile)
 
 
 func _first_order() -> bool:
@@ -157,7 +164,7 @@ func _refresh_day() -> void:
 
 
 func _effect(seconds: float, coins := 0) -> void:
-	effect_length = seconds
+	effect_length = minf(0.13,seconds) if campaign.reduced else seconds
 	effect_time = 0.0
 	gain = coins
 	if coins != 0 and cargo.is_empty():
@@ -184,8 +191,10 @@ func _clear_effect() -> void:
 
 
 func _process(delta: float) -> void:
-	pulse = fmod(pulse + delta, 1.6)
+	pulse = 0.0 if campaign.reduced else fmod(pulse + delta, 1.6)
 	effect_time += delta
+	if effect_length <= 0 and (campaign.reduced or idle > 22):
+		set_process(false)
 	if effect_length > 0 and effect_time >= effect_length:
 		_clear_effect()
 	queue_redraw()
@@ -200,7 +209,9 @@ func _animate_space() -> void:
 	if audio_started:
 		var tune := 1 if home or album or diary else 2 if playing or _in_race() else 4 if shift.finished() else 3 if shift.level >= 30 and shift.level < 40 else 0
 		sound.transition(tune)
-	ambient.wait_time = 0.45 if idle > 22 else 0.08
+	ambient.wait_time = 0.5 if idle > 22 or campaign.reduced else 0.08
+	if OS.has_feature("android"):
+		Engine.max_fps = 15 if idle > 22 and pointer == NONE and not playing else 60
 	if source != NONE:
 		tilt *= 0.48
 	if playing and world_time >= deadline:
@@ -315,6 +326,10 @@ func _action_at(pos: Vector2) -> int:
 		return NONE
 	if helping:
 		if mixing:
+			if MOTION.has_point(pos):
+				return 601
+			if PARTICLES.has_point(pos):
+				return 602
 			if BACK.has_point(pos) or GUIDE.has_point(pos):
 				return 600
 			for i in 3:
@@ -448,6 +463,14 @@ func _activate(action: int) -> void:
 		pair_hint.clear()
 	if action != Action.HINT:
 		advice.clear()
+	if action in [601,602]:
+		if action == 601:
+			campaign.reduced = not campaign.reduced
+		else:
+			campaign.effects = not campaign.effects
+		_save()
+		sound.play("tap")
+		return
 	if action == 600:
 		mixing = not mixing
 		sound.play("tap")
@@ -758,13 +781,54 @@ func _input(event: InputEvent) -> void:
 		_drag(event.position - origin())
 
 
+func go_back() -> void:
+	_cancel()
+	if mixing:
+		mixing = false
+	elif helping:
+		helping = false
+	elif diary:
+		_activate(500)
+	elif playing:
+		playing = false
+	elif home:
+		home = false
+	elif album:
+		album = false
+	elif collection:
+		collection = false
+	elif _in_race():
+		course = NONE
+	elif choosing:
+		choosing = false
+	elif practice != null:
+		_end_training()
+	elif Time.get_ticks_msec()-last_back < 2000:
+		_save()
+		get_tree().quit()
+	else:
+		last_back = Time.get_ticks_msec()
+		react(0,"Ещё раз для выхода",true)
+	queue_redraw()
+
+
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		go_back()
+		return
 	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT]:
 		sound.pause_audio(true)
+		if not ambient.paused:
+			paused_at = Time.get_ticks_msec()*0.001
 		ambient.paused = true
 	elif what in [NOTIFICATION_APPLICATION_RESUMED, NOTIFICATION_APPLICATION_FOCUS_IN]:
 		sound.pause_audio(false)
 		if ambient.paused:
+			if playing:
+				var away := Time.get_ticks_msec()*0.001-paused_at
+				deadline += away
+				reveal += away
+				world_time += away
 			touch_cat()
 			react(1, "С возвращением!")
 		ambient.paused = false
@@ -782,7 +846,7 @@ func _lifted_position(pos: Vector2) -> Vector2:
 
 
 func _drag(pos: Vector2) -> void:
-	if source != NONE:
+	if source != NONE and not campaign.reduced:
 		tilt = clampf(tilt * 0.5 + (pos.x - finger.x) * 0.004, -0.115, 0.115)
 		last_touch = Time.get_ticks_msec() * 0.001
 	finger = pos
@@ -844,6 +908,9 @@ func _drive(pos: Vector2) -> void:
 
 func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 	if down and not canceled and pointer == NONE:
+		if OS.has_feature("android"):
+			Engine.max_fps = 60
+		last_back = -5000
 		touch_cat()
 		if not audio_started:
 			audio_started = true
@@ -933,6 +1000,7 @@ func _cancel() -> void:
 
 
 func _draw() -> void:
+	particles = campaign.effects and not campaign.reduced
 	background(campaign.gold_theme and campaign.theme == 0, Campaign.THEMES[campaign.theme])
 	# Keep the play area centered on taller phones and wider tablets.
 	draw_set_transform(origin())
@@ -1152,7 +1220,7 @@ func _marks() -> void:
 
 
 func _overlay() -> void:
-	if effect_length <= 0.0:
+	if effect_length <= 0.0 or campaign.reduced:
 		return
 	var t := clampf(effect_time / effect_length, 0, 1)
 	if congratulating:
@@ -1592,17 +1660,18 @@ func volume_button(row: int, step_index: int) -> Rect2:
 
 func _guide() -> void:
 	if mixing:
-		label_at("Громкость",0,208,42,PAPER,720)
+		label_at("Звук и эффекты",0,208,42,PAPER,720)
 		for i in 3:
 			label_at(["Музыка","Склад и эффекты","Скотч"][i],0,306+234*i,32,PAPER,720)
 			for k in 6:
 				hub_label(volume_button(i,k),str(k*20)+"%",campaign.levels[i]==k*20)
-		label_at("Общий выключатель звуков действует и на Скотча",0,1005,24,MUTED,720)
+		hub_label(MOTION,"Меньше движения",campaign.reduced)
+		hub_label(PARTICLES,"Частицы",campaign.effects)
 		_button(BACK,"Назад",true)
 		return
 	panel(Rect2(36, 140, 648, 708), PAPER, 28)
 	label_at("Как играть", 51, 195, 37, INK, 348)
-	hub_label(MIX,"Громкость",true)
+	hub_label(MIX,"Звук и эффекты",true)
 	var lines := [
 		["Сборка", "Соедините коробки сторонами.", "Рамки и их значки входят в заказ."],
 		["Ходы", "Лишнюю коробку перенесите в запас.", "«Назад» отменяет ход до отправки."],
@@ -1656,3 +1725,7 @@ func _guide() -> void:
 
 func speaking() -> bool:
 	return world_time < speech_end and not choosing and not helping
+
+
+func _profile() -> void:
+	print_debug("Warehouse profile: fps=%d memory=%d objects=%d" % [Engine.get_frames_per_second(),OS.get_static_memory_usage(),Performance.get_monitor(Performance.OBJECT_COUNT)])

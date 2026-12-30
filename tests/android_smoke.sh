@@ -39,7 +39,7 @@ until timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; d
 done
 adb shell input keyevent 82
 apk=build/warehouse-preview.apk
-pkg=com.kirill455603.warehouseshift.preview.v18
+pkg=com.kirill455603.warehouseshift.preview.v19
 # Finish display configuration before installing the game. A density change
 # during engine startup can recreate the Android activity.
 adb shell wm size 720x1280
@@ -54,7 +54,7 @@ adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 adb install --no-incremental --no-streaming "$apk"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=18 '
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=19 '
 adb shell am wait-for-broadcast-idle
 
 launch_game() {
@@ -90,6 +90,13 @@ capture() {
 wait_for_color() {
     local x=$1 y=$2 rgb=$3
     for attempt in {1..20}; do
+        # Only handle an unrelated launcher ANR. Never dismiss a game ANR.
+        if [[ $attempt == 4 || $attempt == 12 ]]; then
+            if adb shell dumpsys window | grep -E "mCurrentFocus=.*Application Not Responding: com.google.android.apps.nexuslauncher" >/dev/null; then
+                adb shell input tap 255 737
+                sleep 1
+            fi
+        fi
         adb exec-out screencap > "$RUNNER_TEMP/frame"
         if python3 - "$RUNNER_TEMP/frame" "$x" "$y" "$rgb" <<'PYTHON'
 import struct, subprocess, sys
@@ -163,7 +170,7 @@ finish_shift() {
     sleep 2
     # Use the nearest empty row for the baseline, the L for the candidate.
     for y in 837 585; do
-        if [[ $pkg == *.v18 && $y == 837 ]]; then
+        if [[ $pkg == *.v19 && $y == 837 ]]; then
             sleep 1
             capture scotch-trail
             receive 234 585
@@ -287,10 +294,10 @@ capture album
 adb shell input tap 125 381
 capture photo
 adb shell am force-stop "$pkg"
-# Prepare progress, purchases, decor and sound preferences in 0.17.0.
+# Prepare progress, purchases, decor and sound preferences in 0.18.0.
 pkg="$pkg.upgrade"
-adb install --no-incremental --no-streaming "$RUNNER_TEMP/warehouse-0.17.0.apk"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=17 '
+adb install --no-incremental --no-streaming "$RUNNER_TEMP/warehouse-0.18.0.apk"
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=18 '
 adb shell am wait-for-broadcast-idle
 launch_game
 wait_for_color 180 1031 ff8969
@@ -388,7 +395,7 @@ adb shell input tap 520 910
 capture 13-settings
 adb shell am force-stop "$pkg"
 adb install -r --no-incremental --no-streaming "$RUNNER_TEMP/warehouse-upgrade.apk"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=18 '
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=19 '
 adb shell am wait-for-broadcast-idle
 launch_game
 grep -Fq 'Warehouse restored: shift=2 completed=0 cursor=0' "$RUNNER_TEMP/start.log"
@@ -408,6 +415,15 @@ adb shell input tap 520 185
 sleep 1
 adb shell input tap 260 857
 capture mixer
+adb shell input tap 166 993
+sleep 1
+adb shell input tap 528 993
+capture reduced
+adb shell input keyevent 4
+sleep 1
+wait_for_color 115 911 ffcd68
+adb shell input tap 520 185
+sleep 1
 adb shell input tap 360 1145
 sleep 1
 adb shell input tap 360 1145
@@ -470,3 +486,10 @@ launch_game
 grep -Fq 'Warehouse restored: shift=2 completed=0 cursor=0' "$RUNNER_TEMP/start.log"
 grep -Fq 'Warehouse wallet: coins=145 history=1 claimed=1' "$RUNNER_TEMP/start.log"
 grep -Eq 'Warehouse cup: wins=3 cups=1 first=[4-6] record=16' "$RUNNER_TEMP/start.log"
+adb logcat -d -s godot | grep 'Warehouse profile:' || true
+adb shell wm size 720x1600
+sleep 5
+capture tall-phone
+adb shell wm size 960x1280
+sleep 5
+capture wide-screen

@@ -139,6 +139,9 @@ func cat_frame(happy: bool) -> int:
 
 
 func living_cat(at: Vector2, width: float, happy: bool) -> void:
+	if campaign.reduced:
+		kitten(at,width,cat_frame(happy))
+		return
 	var frame := cat_frame(happy)
 	var scale_px := width / 320.0
 	var beat := sin(world_time * 3)

@@ -181,6 +181,8 @@ func dispatch_effect(cargo: Array, t: float, paint := MINT, streak_color := MINT
 
 
 func confetti(t: float) -> void:
+	if not particles:
+		return
 	for i in 42:
 		var v := Vector2((i * 193 % 900) - 450, -260 - i * 79 % 550)
 		var p := Vector2(360, 510) + v * t + Vector2(0, 1160 * t * t)
@@ -190,6 +192,8 @@ func confetti(t: float) -> void:
 
 
 func sparks(at: Vector2, t: float, color: Color) -> void:
+	if not particles:
+		return
 	color.a = 1.0 - t
 	for i in 8:
 		var direction := Vector2.from_angle(PI / 8 + i * TAU / 8)
@@ -198,6 +202,7 @@ func sparks(at: Vector2, t: float, color: Color) -> void:
 
 
 var world_time := 0.0
+var particles := true
 
 
 func warehouse_lane() -> void:
