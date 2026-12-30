@@ -3,11 +3,14 @@ extends RefCounted
 const Shift := preload("res://game/shift.gd")
 const Economy := preload("res://game/economy.gd")
 const Depot := preload("res://game/depot.gd")
-const VERSION := 4
+const VERSION := 5
 const OLD_COUNT := 6
 const COUNT := len(Shift.LEVELS)
 
 var depot := Depot.new()
+var music := true
+var sounds := true
+var trained := false
 var economy := Economy.new()
 var last_gain := 0
 var best: Array[int] = []
@@ -112,9 +115,10 @@ func snapshot() -> Dictionary:
 	var states := []
 	for i in mini(cleared + 1, COUNT):
 		var g := shifts[i]
-		states.append({"scanned": g.scanned, "moves": g.moves, "hints": g.hints, "completed": g.completed, "cursor": g.cursor,
+		states.append({"sealed": g.sealed, "scanned": g.scanned, "moves": g.moves, "hints": g.hints, "completed": g.completed, "cursor": g.cursor,
 				"reserve": g.reserve, "board": g.board.duplicate()})
-	return {"version": VERSION, "depot": depot.snapshot(), "economy": economy.snapshot(), "gold_theme": gold_theme, "best": best.duplicate(), "current": current, "cleared": cleared, "shifts": states}
+	return {"version": VERSION, "music": music, "sounds": sounds, "trained": trained,
+			 "depot": depot.snapshot(), "economy": economy.snapshot(), "gold_theme": gold_theme, "best": best.duplicate(), "current": current, "cleared": cleared, "shifts": states}
 
 
 # JSON numbers arrive as floats. Validate before converting or indexing.
@@ -136,6 +140,10 @@ static func _read_shift(g: Shift, data: Variant) -> bool:
 	if not data.get("scanned", false) is bool:
 		return false
 	if data.get("scanned", false) and (not g.layout.has("scanner") or data.completed == 5):
+		return false
+	if not data.get("sealed", false) is bool:
+		return false
+	if data.get("sealed", false) and (not g.layout.has("seal") or not data.get("scanned", false)):
 		return false
 	# Account for every item, including goods held in reserve.
 	var stock := []
@@ -172,12 +180,15 @@ func restore(data: Variant) -> bool:
 	if not data is Dictionary or not _integer(data.get("version"), 1, VERSION):
 		return false
 	var old := int(data.version) < 3
-	var saved_count := OLD_COUNT if old else (16 if data.version == 3 else COUNT)
+	var saved_count: int = [0, OLD_COUNT, OLD_COUNT, 16, 24, COUNT][int(data.version)]
+	for key in ["music", "sounds", "trained"]:
+		if not data.get(key, true) is bool:
+			return false
 	var wallet := Economy.new()
 	if not old and not wallet.restore(data.get("economy")):
 		return false
 	var building := Depot.new()
-	if data.version == VERSION:
+	if data.version >= 4:
 		if not building.restore(data.get("depot")):
 			return false
 	else:
@@ -204,6 +215,9 @@ func restore(data: Variant) -> bool:
 		if g.finished() and i >= data.cleared:
 			return false
 		loaded.append(g)
+	music = data.get("music", true)
+	sounds = data.get("sounds", true)
+	trained = data.get("trained", true)
 	gold_theme = data.get("gold_theme", false) is bool and data.get("gold_theme", false)
 	if old:
 		# Credit historical deliveries once, without counting them as today's tasks.

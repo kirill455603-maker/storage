@@ -104,10 +104,20 @@ func symbol(kind: int, at: Vector2, factor := 1.0) -> void:
 
 func crate(kind: int, center: Vector2, marked := false) -> void:
 	var face := Rect2(center - Vector2(54, 57), Vector2(108, 104))
+	panel(Rect2(face.position + Vector2(-4, 9), face.size + Vector2(8, 8)), Color(0, 0, 0, 0.26), 20)
+	if marked:
+		panel(face.grow(11), Color(0.25, 1, 0.76, 0.25), 22)
 	panel(Rect2(face.position + Vector2(0, 6), face.size + Vector2(0, 6)), INK, 16)
 	panel(Rect2(face.position + Vector2(0, 3), face.size + Vector2(0, 6)), PIGMENT[kind], 16)
 	panel(face, PAINT[kind], 16, PAINT[kind].lightened(0.35), 3)
 	panel(face.grow(-8), Color(1, 1, 1, 0.07), 11, Color(0, 0, 0, 0.08), 2)
+	for side in [-1, 1]:
+		var edge := center + Vector2(48 * side, 0)
+		draw_line(edge - Vector2(0, 36), edge + Vector2(0, 33), Color(1, 1, 1, 0.23), 3)
+		for y in [-31, 25]:
+			var p := center + Vector2(side * 40, y)
+			draw_line(p, p + Vector2(-side * 9, 0), PIGMENT[kind], 2)
+	draw_circle(center + Vector2(0, -3), 34, Color(1, 1, 1, 0.13))
 	panel(Rect2(center + Vector2(-44, -49), Vector2(88, 10)), Color(1, 1, 1, 0.21), 5)
 	draw_line(center + Vector2(-40, 39), center + Vector2(40, 39), Color(0, 0, 0, 0.09), 3)
 	for x in [-37, 37]:
@@ -190,6 +200,9 @@ func dispatch_effect(cargo: Array, t: float, paint := MINT) -> void:
 		panel(Rect2(p - Vector2.ONE * side / 2, Vector2.ONE * side), PAINT[kind], 14, INK, 3)
 		symbol(kind, p, scale_factor)
 	if t > 0.34:
+		for i in 7:
+			var trail := stop + Vector2(-76 - fmod(i * 43 + t * 215, 210.0), i * 10 - 30)
+			draw_line(trail, trail + Vector2(36, 0), Color(0.62, 1, 0.91, 0.32), 4, true)
 		for i in 3:
 			var p := stop + Vector2(-60, i * 13 - 15)
 			draw_line(p, p - Vector2(40 + i * 9, 0), MINT, 5, true)
@@ -204,3 +217,11 @@ func confetti(t: float) -> void:
 		var color: Color = [MINT, GOLD, PAINT[0], PAINT[1]][i % 4]
 		color.a = clampf((1 - t) * 4, 0, 1)
 		draw_line(p, p + Vector2.from_angle(10 * t + i) * 15, color, 7, true)
+
+
+func sparks(at: Vector2, t: float, color: Color) -> void:
+	color.a = 1.0 - t
+	for i in 8:
+		var direction := Vector2.from_angle(PI / 8 + i * TAU / 8)
+		var start := at + direction * (58 + 28 * t)
+		draw_line(start, start + direction * 13, color, 5, true)

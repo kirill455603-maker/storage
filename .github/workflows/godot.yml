@@ -17,11 +17,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check out the 0.5.0 baseline for the upgrade test
+      - name: Check out the 0.6.0 baseline for the upgrade test
         if: github.event_name == 'push'
         uses: actions/checkout@v6
         with:
-          ref: 457a2f78b44d57f83abb3f08bf256a30fe41ad10
+          ref: cc58f61a1753abdecdcc7f1b29ceb943ec2dc0dc
           path: .baseline
           persist-credentials: false
 

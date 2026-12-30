@@ -27,6 +27,7 @@ func _run() -> void:
 		daily_tasks, shop, migration, scanner_rules, marked_cells, hub_controls,
 		puzzle_table, puzzle_rewards, puzzle_saves, puzzle_controls,
 		depot_rewards, depot_controls, depot_migration, cargo_types,
+		new_mechanics, new_pages, training, audio_controls, warehouse_upgrade,
 	]
 	for test in cases:
 		var before := failures
@@ -206,22 +207,24 @@ const AREAS := [
 
 
 func arrange(g: Shift) -> bool:
-	for slot in Shift.SIZE:
-		if g.can_move(IN, slot) and not g.move(IN, slot):
-			return false
+	while not g.intake_full() and g.item_at(IN) != EMPTY:
+		for slot in Shift.SIZE:
+			if g.move(IN, slot):
+				break
 	if g.intake_full() and g.item_at(IN) != EMPTY:
 		check(not g.move(IN, HOLD), "do not consume the last space for swaps")
-	if g.needs_scan():
+	while g.needs_scan():
 		var pad := g.scanner()
 		if g.item_at(pad) == EMPTY:
-			if not g.move(Shift.ROUTES[g.level][0], pad):
-				return false
+			for slot in Shift.SIZE:
+				if g.move(slot, pad):
+					break
 		elif not g.move(pad, HOLD) or not g.move(HOLD, pad):
 			return false
 	var used := []
 	for kind in g.order().size():
 		for n in g.order()[kind]:
-			var target: int = (AREAS[g.level] if g.level < 6 else Shift.ROUTES[g.level])[used.size()]
+			var target: int = (AREAS[g.level] if g.level < 6 else g.route())[used.size()]
 			if g.item_at(target) != kind:
 				var src := -1
 				for slot in Shift.SIZE:
@@ -242,7 +245,7 @@ func arrange(g: Shift) -> bool:
 
 func campaign_playthrough() -> bool:
 	var game := Campaign.new()
-	check(Campaign.COUNT == 24 and not game.select(-1), "twenty-four shifts")
+	check(Campaign.COUNT == 34 and not game.select(-1), "thirty-four shifts")
 	var last_total := 0
 	for index in Campaign.COUNT:
 		check(game.select(index) and not game.select(index + 1), "sequential access")
@@ -272,7 +275,7 @@ func campaign_playthrough() -> bool:
 				"no leftovers")
 	check(game.select(0), "replay")
 	game.active.reset()
-	check(game.cleared == 24 and game.select(23) and game.active.finished(), "keep unlocks")
+	check(game.cleared == 34 and game.select(33) and game.active.finished(), "keep unlocks")
 	return true
 
 
@@ -345,6 +348,7 @@ func shift_menu() -> bool:
 	var path := test_path()
 	view.save_path = path
 	root.add_child(view)
+	tap(view, view.WALLET)
 	tap(view, view.MENU)
 	tap(view, view.row_rect(1))
 	check(view.choosing and view.shift.level == 0, "locked row")
@@ -441,7 +445,7 @@ func old_save() -> bool:
 	check(copy.restore(JSON.parse_string(JSON.stringify(old))), "migrate from 0.2.0")
 	check(copy.active.completed == 1 and copy.active.reserve == B and copy.active.cursor == 2,
 			"progress after migration")
-	check(copy.snapshot().version == 4, "write new save format")
+	check(copy.snapshot().version == 5, "write new save format")
 	return true
 
 
@@ -854,4 +858,148 @@ func cargo_types() -> bool:
 	wallet.refresh(20001)
 	wallet.deliver([1, 1, 1, 2, 2, 3], false, false)
 	check(wallet.progress[2] == 10, "new products count toward daily boxes")
+	return true
+
+
+func new_mechanics() -> bool:
+	var g := Shift.new(24)
+	var a: int = g.layout.scanner
+	var b: int = g.layout.seal
+	for pad in [a, b]:
+		if g.item_at(pad) != EMPTY:
+			if not g.move(pad, g._free_except(pad)):
+				return false
+	check(g.move(IN, b) and not g.scanned and g.needs_scan(), "second stamp alone is insufficient")
+	check(g.move(b, a) and g.scanned and g.scanner() == b, "stamp one")
+	check(g.move(a, b) and g.sealed and not g.needs_scan(), "stamp two")
+	check(g.undo() and not g.sealed and g.needs_scan(), "undo stamp")
+	check(arrange(g) and g.send() and not g.scanned and not g.sealed, "stamps reset every order")
+	g = Shift.new(26)
+	var original := g.route()
+	check(arrange(g) and g.send(), "mirror order")
+	for i in original.size():
+		var j: int = original[i]
+		check(g.route()[i] == j + 4 - 2 * (j % 5), "horizontal reflection")
+	check(arrange(g) and g.send() and g.route() == original, "mirror returns")
+	g = Shift.new(28)
+	var ring: Array = g.layout.rotor
+	var cell: int = ring[0]
+	if g.item_at(cell) != EMPTY and not g.move(cell, HOLD):
+		return false
+	var old := g.board.duplicate()
+	var incoming := g.item_at(IN)
+	check(g.move(IN, cell) and g.item_at(ring[1]) == incoming, "new box rotates")
+	for i in range(1, 4):
+		check(g.item_at(ring[(i+1)%4]) == old[ring[i]], "existing box rotates")
+	check(g.undo() and g.board == old and g.item_at(IN) == incoming, "undo whole rotation")
+	return true
+
+
+func new_pages() -> bool:
+	var v := Main.instantiate()
+	v.save_path = ""
+	root.add_child(v)
+	tap(v, v.MENU)
+	tap(v, v.page_rect(4))
+	check(v.page == 4 and v.page_count() == 5, "fifth page")
+	v.campaign.cleared = Campaign.COUNT
+	tap(v, v.row_rect(34))
+	check(v.choosing, "unused tile ignored")
+	tap(v, v.row_rect(33))
+	check(not v.choosing and v.shift.level == 33, "select final shift")
+	v.free()
+	return true
+
+
+func training() -> bool:
+	var path := test_path()
+	var v := Main.instantiate()
+	v.save_path = path
+	root.add_child(v)
+	check(v.practice != null and v.step == 0, "fresh installation starts training")
+	touch(v, v.center(IN), true)
+	touch(v, v.center(5), false)
+	check(v.step == 0 and v.shift.cursor == 0, "training rejects unrelated moves")
+	for pair in [[IN, HOLD], [HOLD, 5], [], [15, 12], [IN, 14], []]:
+		if pair.is_empty():
+			tap(v, v.ACTION)
+		else:
+			touch(v, v.center(pair[0]), true)
+			touch(v, v.center(pair[1]), false)
+	check(v.practice == null and v.campaign.trained and v.congratulating, "complete six steps")
+	check(v.shift.moves == 0 and v.campaign.economy.coins == 0 and not v.available_medal(), "no campaign rewards")
+	v.free()
+	v = Main.instantiate()
+	v.save_path = path
+	root.add_child(v)
+	check(v.practice == null, "training does not repeat on startup")
+	check(v.shift.move(IN, 5) and v.campaign.send(), "set progress")
+	var old: Dictionary = v.campaign.snapshot()
+	tap(v, v.GUIDE)
+	tap(v, v.TRAIN)
+	check(v.practice != null and v.shift.completed == 0, "manual replay")
+	tap(v, v.WALLET)
+	check(v.practice == null and v.campaign.snapshot() == old, "skip without touching save")
+	v.free()
+	cleanup(path)
+	return true
+
+
+func audio_controls() -> bool:
+	var v := Main.instantiate()
+	v.save_path = ""
+	root.add_child(v)
+	check(not v.sound.music.playing, "silent before first interaction")
+	tap(v, v.GUIDE)
+	check(v.sound.music.playing and v.sound.music.stream.loop, "loop starts")
+	check(is_equal_approx(v.sound.music.stream.get_length(), 57.6), "full music asset imported")
+	for key in v.sound.CUES:
+		var clip: AudioStreamWAV = v.sound.clips[key]
+		check(clip.get_length() > 0.05 and clip.data.count(0) < clip.data.size(), "nonempty effect " + key)
+	tap(v, v.MUSIC)
+	check(not v.sound.music.playing and v.sound.enabled, "music off independently")
+	tap(v, v.SOUNDS)
+	var game := Campaign.new()
+	check(game.restore(v.campaign.snapshot()) and not game.sounds and not game.music, "mute saved")
+	tap(v, v.MUSIC)
+	check(v.sound.music.playing and not v.sound.enabled, "effects off independently")
+	v.sound.pause_audio(true)
+	check(v.sound.music.stream_paused, "pause in background")
+	v.sound.pause_audio(false)
+	check(not v.sound.music.stream_paused, "resume on focus")
+	v.free()
+	return true
+
+
+func warehouse_upgrade() -> bool:
+	var game := Campaign.new()
+	for i in 24:
+		if not game.select(i):
+			return false
+		for j in 5:
+			if not arrange(game.active) or not game.send():
+				return false
+	if not game.depot.decorate(1, game.economy) or game.claim_medal(9) != 100:
+		return false
+	var old := game.snapshot()
+	old.version = 4
+	for key in ["music", "sounds", "trained"]:
+		old.erase(key)
+	old.shifts.resize(24)
+	old.best.resize(24)
+	for state in old.shifts:
+		state.erase("sealed")
+	var copy := Campaign.new()
+	check(copy.restore(JSON.parse_string(JSON.stringify(old))) and copy.select(24), "0.6.0 to 0.7.0")
+	check(copy.trained and copy.depot.enabled[1] and copy.claim_medal(9) == 0, "preserve rewards and skip training")
+	check(copy.active.move(IN, copy.active.scanner()) or copy.active.item_at(copy.active.scanner()) != EMPTY,
+			"scanner accessible")
+	while copy.active.needs_scan():
+		var pair := copy.active.suggest()
+		if not copy.active.move(pair[0], pair[1]):
+			return false
+	var saved := copy.snapshot()
+	check(copy.restore(saved) and copy.active.sealed and copy.snapshot() == saved, "persist two stamps")
+	saved.shifts[24].scanned = false
+	check(not copy.restore(saved), "reject second stamp without first")
 	return true

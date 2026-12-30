@@ -4,9 +4,9 @@ const Campaign := preload("res://game/campaign.gd")
 const Economy := preload("res://game/economy.gd")
 const Shift := preload("res://game/shift.gd")
 const WALLET := Rect2(417, 14, 176, 96)
-const PREV := Rect2(38, 962, 206, 90)
-const MORE := Rect2(257, 962, 206, 90)
-const LAST := Rect2(476, 962, 206, 90)
+const PREV := Rect2(28, 962, 126, 90)
+const MORE := Rect2(162, 962, 126, 90)
+const LAST := Rect2(296, 962, 126, 90)
 const PER_PAGE := 8
 enum Tab { SHIFTS, DAILY, STORE, PUZZLE, DEPOT }
 const PUZZLE_HINT := Rect2(40, 971, 310, 97)
@@ -20,9 +20,10 @@ var pair_hint := []
 var swapping := []
 
 var campaign := Campaign.new()
+var practice: Shift
 var shift: Shift:
 	get:
-		return campaign.active
+		return practice if practice != null else campaign.active
 var page := 0
 var tab := Tab.SHIFTS
 
@@ -111,9 +112,18 @@ func _shift_list() -> void:
 			draw_arc(Vector2(x + 40, y + 98), 11, PI, TAU, 18, MUTED, 5, true)
 			panel(Rect2(x + 23, y + 96, 34, 24), MUTED, 5)
 			label_at("После смены %d" % i, x + 74, y + 113, 24, MUTED, 0, false)
-	hub_label(PREV, "Смены 1–8", page == 0)
-	hub_label(MORE, "Смены 9–16", page == 1)
-	hub_label(LAST, "Смены 17–24", page == 2)
+	for i in page_count():
+		var first := i * PER_PAGE + 1
+		var last := mini(first + PER_PAGE - 1, Campaign.COUNT)
+		hub_label(page_rect(i), "%d–%d" % [first, last], page == i)
+
+
+func page_count() -> int:
+	return ceili(float(Campaign.COUNT) / PER_PAGE)
+
+
+func page_rect(i: int) -> Rect2:
+	return Rect2(PREV.position + Vector2(i * 134, 0), PREV.size)
 
 
 func _daily() -> void:

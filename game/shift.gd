@@ -166,6 +166,66 @@ const LEVELS := [
 		"start": {14: B, 13: B, 12: C, 1: B, 2: C, 15: G, 10: F, 6: S, 8: C},
 		"queue": [F, T, G, F, T, C, B, S, G, T, C, G, F, F, G, B, S, F, B, G, C, S, G, S, T, F, C, S, B, B, G, T, S, B, S, T, S, T, C, T, F],
 	},
+	{
+		"title": "Две печати", "blocked": [0, 5, 10, 19], "mode": "zone", "scanner": 15, "seal": 4,
+		"orders": [[2, 1, 3, 1, 2, 1], [2, 1, 2, 1, 2, 2], [2, 2, 2, 1, 1, 2], [3, 1, 1, 1, 2, 2], [2, 2, 2, 2, 2, 1]],
+		"start": {3: F, 8: B, 17: C, 2: S, 9: B, 6: B, 16: F, 12: S, 14: B},
+		"queue": [G, G, T, B, S, F, C, T, F, B, B, G, S, G, G, S, C, T, F, B, S, S, C, S, T, G, F, C, F, S, T, G, S, T, G, F, C, B, F, C, S, B],
+	},
+	{
+		"title": "Проверка", "blocked": [5, 10, 14, 15], "mode": "sort", "scanner": 4, "seal": 19,
+		"orders": [[3, 1, 2, 1, 1, 2], [3, 1, 1, 1, 1, 3], [2, 3, 1, 1, 2, 1], [3, 3, 1, 1, 1, 2], [1, 2, 1, 3, 1, 3]],
+		"start": {0: S, 7: B, 1: F, 11: B, 12: C, 4: S, 13: T, 16: S, 17: S},
+		"queue": [C, G, G, S, G, T, F, B, G, T, C, S, G, S, C, C, F, B, S, C, C, G, F, S, B, S, G, C, G, T, F, B, S, F, T, S, T, G, C, G, G, T, C],
+	},
+	{
+		"title": "Отражение", "blocked": [4, 5, 9, 14], "mode": "zone", "mirror": true,
+		"orders": [[2, 1, 2, 2, 1, 2], [1, 2, 2, 2, 2, 1], [2, 1, 3, 1, 2, 2], [3, 1, 1, 2, 2, 2], [3, 2, 1, 3, 1, 1]],
+		"start": {6: B, 2: B, 7: T, 12: F, 16: G, 1: C, 3: S, 19: T, 11: C},
+		"queue": [G, G, S, T, S, T, B, F, B, G, T, F, C, S, F, S, G, B, F, B, F, F, B, C, S, B, S, S, G, C, T, C, S, T, G, S, G, T, S, B, C, T, T, F],
+	},
+	{
+		"title": "Два крыла", "blocked": [0, 4, 10, 15], "mode": "sort", "mirror": true,
+		"orders": [[2, 3, 2, 1, 1, 1], [1, 2, 2, 1, 3, 2], [1, 2, 2, 1, 3, 2], [1, 2, 3, 1, 3, 1], [3, 1, 3, 2, 1, 1]],
+		"start": {16: C, 1: C, 9: F, 17: T, 5: B, 12: B, 18: S, 14: S, 7: B},
+		"queue": [G, C, G, C, T, F, G, C, B, S, C, F, F, F, F, B, G, G, S, B, C, B, S, F, T, F, F, T, B, C, B, F, T, B, G, C, B, F, S, S, G, T, B, S, C],
+	},
+	{
+		"title": "Вращение", "blocked": [0, 4, 5, 14], "mode": "zone", "rotor": [1, 2, 7, 6],
+		"orders": [[1, 1, 3, 1, 2, 3], [1, 2, 3, 1, 3, 1], [1, 1, 3, 2, 3, 1], [3, 2, 1, 2, 1, 2], [1, 2, 2, 2, 3, 1]],
+		"start": {16: B, 13: B, 19: G, 17: S, 8: B, 3: F, 10: G, 6: G, 1: C},
+		"queue": [T, G, F, T, B, F, S, C, F, F, B, B, S, C, B, B, T, T, B, F, C, G, T, S, F, F, F, B, T, C, C, G, G, T, F, S, S, B, F, T, C, C, G, B, S, F],
+	},
+	{
+		"title": "На орбите", "blocked": [4, 10, 14, 15], "mode": "sort", "rotor": [7, 8, 13, 12],
+		"orders": [[2, 1, 2, 1, 2, 3], [3, 2, 1, 1, 2, 2], [1, 3, 2, 1, 2, 2], [3, 1, 3, 1, 1, 2], [1, 3, 1, 3, 2, 2]],
+		"start": {8: G, 6: F, 17: F, 0: S, 5: C, 7: B, 11: G, 9: T, 16: G},
+		"queue": [S, S, S, B, T, G, G, F, C, S, B, C, B, F, C, F, B, G, S, C, C, G, B, G, T, F, S, B, F, T, S, B, S, T, T, G, C, B, T, S, G, C, G, F, C, F, C],
+	},
+	{
+		"title": "Оттиск", "blocked": [0, 4, 10, 15], "mode": "zone", "scanner": 5, "seal": 9, "mirror": true,
+		"orders": [[1, 1, 2, 2, 3, 2], [2, 2, 1, 3, 2, 1], [1, 3, 1, 3, 1, 2], [3, 3, 2, 2, 1, 1], [2, 1, 2, 3, 2, 2]],
+		"start": {19: F, 17: C, 9: T, 3: B, 12: S, 16: F, 11: T, 18: G, 13: F},
+		"queue": [T, C, B, G, T, G, C, S, F, F, S, S, F, B, T, C, T, C, C, G, T, G, C, B, T, B, T, C, S, G, B, C, F, T, G, S, S, S, C, S, B, F, F, T, G, T, T, B],
+	},
+	{
+		"title": "Ротор", "blocked": [4, 9, 10, 15], "mode": "sort", "scanner": 0, "seal": 14, "rotor": [11, 12, 17, 16],
+		"orders": [[2, 1, 2, 3, 2, 1], [1, 1, 3, 3, 2, 1], [1, 3, 2, 3, 2, 1], [1, 2, 3, 1, 3, 2], [1, 2, 1, 2, 3, 3]],
+		"start": {0: F, 3: B, 5: F, 14: C, 19: G, 6: T, 17: S, 1: B, 2: T},
+		"queue": [B, F, T, S, S, T, T, T, C, G, B, B, F, B, F, C, T, T, F, S, C, C, T, F, B, B, G, C, C, B, B, S, G, F, T, S, F, F, G, F, C, G, T, C, G, T, G, F, B],
+	},
+	{
+		"title": "Калейдоскоп", "blocked": [0, 5, 9, 10], "mode": "zone", "scanner": 15, "seal": 19, "mirror": true, "rotor": [12, 13, 18, 17],
+		"orders": [[3, 1, 3, 1, 2, 1], [2, 1, 1, 2, 3, 3], [2, 3, 1, 3, 2, 1], [2, 3, 3, 1, 1, 2], [2, 1, 1, 3, 2, 3]],
+		"start": {8: T, 15: B, 1: S, 19: G, 6: F, 16: S, 11: B, 4: S, 7: F},
+		"queue": [F, S, B, C, G, T, T, F, B, F, S, C, F, C, G, G, F, T, S, C, S, G, T, T, B, F, B, C, T, G, S, G, C, C, C, B, G, F, S, B, T, F, S, T, S, G, T, C, G, B],
+	},
+	{
+		"title": "Высший класс", "blocked": [0, 5, 9, 19], "mode": "sort", "scanner": 15, "seal": 4, "mirror": true, "rotor": [6, 7, 12, 11],
+		"orders": [[1, 3, 1, 2, 2, 3], [2, 2, 2, 1, 2, 3], [3, 3, 1, 1, 3, 1], [3, 2, 1, 3, 1, 2], [2, 3, 2, 3, 1, 1]],
+		"start": {12: G, 13: B, 6: G, 4: T, 11: S, 3: F, 16: F, 14: C, 1: C},
+		"queue": [G, T, C, C, T, B, F, S, G, C, F, G, G, S, F, S, B, T, F, B, G, F, C, C, C, F, C, S, S, S, S, T, T, G, B, S, T, F, S, G, C, S, C, G, T, T, B, B, T, C, C],
+	},
 ]
 
 # Successive prefixes of each route form a connected loading area.
@@ -190,6 +250,16 @@ const ROUTES := [
 	[16, 11, 12, 7, 8, 3, 2, 6, 13, 14],
 	[2, 7, 6, 5, 10, 11, 16, 17, 18, 13],
 	[12, 11, 6, 1, 2, 3, 8, 13, 17, 16],
+	[6, 7, 8, 11, 12, 13, 1, 2, 3, 16, 17, 18],
+	[17, 12, 7, 2, 1, 6, 11, 16, 18, 13, 8, 3],
+	[3, 8, 13, 12, 11, 6, 7, 2, 1, 16, 17, 18],
+	[16, 11, 6, 7, 8, 13, 18, 17, 12, 1, 2, 3],
+	[1, 2, 3, 8, 7, 6, 11, 16, 17, 12, 13, 18],
+	[18, 13, 12, 17, 16, 11, 6, 7, 8, 3, 2, 1],
+	[11, 6, 1, 2, 7, 12, 17, 16, 18, 13, 8, 3],
+	[8, 13, 12, 7, 2, 3, 1, 6, 11, 16, 17, 18],
+	[6, 11, 12, 7, 2, 3, 8, 13, 18, 17, 16, 1],
+	[12, 7, 8, 13, 11, 6, 1, 2, 3, 16, 17, 18],
 ]
 
 var moves := 0
@@ -199,6 +269,7 @@ var undo_limit := 1
 var move_bonus := 0
 var free_hint := 0
 var scanned := false
+var sealed := false
 var level: int
 var layout: Dictionary:
 	get:
@@ -216,6 +287,7 @@ func _init(index := 0) -> void:
 
 
 func reset() -> void:
+	sealed = false
 	scanned = false
 	moves = 0
 	hints = 0
@@ -233,6 +305,7 @@ func reset() -> void:
 # The campaign checks the inventory and bounds before passing a snapshot.
 func restore(data: Dictionary) -> void:
 	history.clear()
+	sealed = data.get("sealed", false)
 	scanned = data.get("scanned", false)
 	moves = int(data.get("moves", data.cursor))
 	hints = int(data.get("hints", 0))
@@ -278,7 +351,7 @@ func move(source: int, target: int) -> bool:
 	# Commit only on drop. A cancelled drag does not change the queue or board.
 	if not can_move(source, target):
 		return false
-	history.append({"board": board.duplicate(), "reserve": reserve, "cursor": cursor, "scanned": scanned})
+	history.append({"board": board.duplicate(), "reserve": reserve, "cursor": cursor, "scanned": scanned, "sealed": sealed})
 	if history.size() > undo_limit:
 		history.pop_front()
 	moves += 1
@@ -293,8 +366,18 @@ func move(source: int, target: int) -> bool:
 		reserve = item
 	else:
 		board[target] = item
-	if target == scanner():
-		scanned = true
+	if needs_scan() and target == scanner():
+		if scanned:
+			sealed = true
+		else:
+			scanned = true
+	if source == INTAKE and layout.has("rotor"):
+		var ring: Array = layout.rotor
+		var carry := board[ring.back()]
+		for cell in ring:
+			var before := board[cell]
+			board[cell] = carry
+			carry = before
 	_refresh_selection()
 	return true
 
@@ -305,6 +388,7 @@ func send() -> bool:
 	history.clear()
 	for slot in selected:
 		board[slot] = EMPTY
+	sealed = false
 	scanned = false
 	completed += 1
 	_refresh_selection()
@@ -318,14 +402,34 @@ func undo() -> bool:
 	board = last.board
 	reserve = last.reserve
 	cursor = last.cursor
+	sealed = last.sealed
 	scanned = last.scanned
 	moves -= 1
 	_refresh_selection()
 	return true
 
 
+func route() -> Array:
+	var base: Array = ROUTES[level]
+	if not layout.has("mirror") or completed % 2 == 0:
+		return base
+	var reflected := []
+	for slot in base:
+		reflected.append(slot + WIDTH - 1 - 2 * (slot % WIDTH))
+	return reflected
+
+
+func landing_slot(source: int, target: int) -> int:
+	if source == INTAKE and layout.has("rotor"):
+		var ring: Array = layout.rotor
+		var index := ring.find(target)
+		if index >= 0:
+			return ring[(index + 1) % ring.size()]
+	return target
+
+
 func dock() -> int:
-	return ROUTES[level][completed] if level >= 2 and not finished() else EMPTY
+	return route()[completed] if level >= 2 and not finished() else EMPTY
 
 
 func dock_item() -> int:
@@ -350,11 +454,15 @@ func stars() -> int:
 
 
 func scanner() -> int:
-	return layout.get("scanner", EMPTY) if not finished() else EMPTY
+	if finished():
+		return EMPTY
+	if scanned and layout.has("seal"):
+		return layout.seal
+	return layout.get("scanner", EMPTY)
 
 
 func needs_scan() -> bool:
-	return scanner() != EMPTY and not scanned
+	return scanner() != EMPTY and (not scanned or (layout.has("seal") and not sealed))
 
 
 func dual() -> bool:
@@ -376,7 +484,7 @@ func footprint() -> Array:
 	var count := 0
 	for quantity in need:
 		count += quantity
-	return ROUTES[level].slice(0, count)
+	return route().slice(0, count)
 
 
 func required_at(slot: int) -> int:
@@ -437,7 +545,7 @@ func suggest() -> Array[int]:
 			if board[slot] != EMPTY:
 				return [slot, pad]
 	# Prefer an immediate dispatch over rebuilding a different group.
-	if not intake_full() and item_at(INTAKE) != EMPTY:
+	if not layout.has("rotor") and not intake_full() and item_at(INTAKE) != EMPTY:
 		var trial := board.duplicate()
 		for slot in SIZE:
 			if not can_move(INTAKE, slot):
@@ -446,13 +554,13 @@ func suggest() -> Array[int]:
 			if not _matching(trial).is_empty():
 				return [INTAKE, slot]
 			trial[slot] = EMPTY
-	var route: Array = ROUTES[level]
+	var path := route()
 	if level == 0 and completed == 1:
-		route = [12, 13, 14]
+		path = [12, 13, 14]
 	var fixed := []
 	for kind in order().size():
 		for n in order()[kind]:
-			var dest: int = route[fixed.size()]
+			var dest: int = path[fixed.size()]
 			if board[dest] == kind:
 				fixed.append(dest)
 				continue

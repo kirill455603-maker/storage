@@ -39,7 +39,7 @@ until timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; d
 done
 adb shell input keyevent 82
 apk=build/warehouse-preview.apk
-pkg=com.kirill455603.warehouseshift.preview.v6
+pkg=com.kirill455603.warehouseshift.preview.v7
 # Finish display configuration before installing the game. A density change
 # during engine startup can recreate the Android activity.
 adb shell wm size 720x1280
@@ -50,8 +50,8 @@ adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
-adb install --no-incremental --no-streaming "$RUNNER_TEMP/warehouse-0.5.0.apk"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=5 '
+adb install --no-incremental --no-streaming "$RUNNER_TEMP/warehouse-0.6.0.apk"
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=6 '
 adb shell am wait-for-broadcast-idle
 
 launch_game() {
@@ -142,7 +142,7 @@ grep -Fq 'Warehouse restored: shift=1 completed=1 cursor=1' "$RUNNER_TEMP/start.
 adb shell am force-stop "$pkg"
 # Require a real package replacement. Never clear or reinstall after a failure.
 adb install -r --no-incremental --no-streaming "$apk"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=6 '
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=7 '
 adb shell am wait-for-broadcast-idle
 launch_game
 grep -Fq 'Warehouse restored: shift=1 completed=1 cursor=1' "$RUNNER_TEMP/start.log"
@@ -243,3 +243,32 @@ launch_game
 grep -Fq 'Warehouse restored: shift=2 completed=0 cursor=0' "$RUNNER_TEMP/start.log"
 grep -Fq 'Warehouse wallet: coins=35 history=1 claimed=1' "$RUNNER_TEMP/start.log"
 grep -Fq 'Warehouse depot: level=2 lights=1 medal=1' "$RUNNER_TEMP/start.log"
+
+# Replay both practice orders over a real save. Audio switches must persist.
+wait_for_color 180 1031 61ccf7
+adb shell input tap 650 60
+wait_for_color 115 911 ffcd68
+adb shell input tap 180 910
+adb shell input tap 520 910
+capture 13-settings
+adb shell input tap 360 1015
+wait_for_color 180 1031 ff8969
+capture 14-training
+adb shell input swipe 180 1031 540 1031 550
+wait_for_color 540 1031 ff8969
+adb shell input swipe 540 1031 108 585 550
+dispatch
+adb shell input swipe 108 837 360 711 550
+receive 612 711
+dispatch
+wait_for_color 180 1031 61ccf7
+adb logcat -d -s godot AndroidRuntime > "$RUNNER_TEMP/training.log"
+grep -Fq 'Warehouse training completed' "$RUNNER_TEMP/training.log"
+if grep -E 'ERROR:|FATAL EXCEPTION' "$RUNNER_TEMP/training.log"; then
+    exit 1
+fi
+adb shell am force-stop "$pkg"
+launch_game
+grep -Fq 'Warehouse restored: shift=2 completed=0 cursor=0' "$RUNNER_TEMP/start.log"
+grep -Fq 'Warehouse wallet: coins=35 history=1 claimed=1' "$RUNNER_TEMP/start.log"
+grep -Fq 'Warehouse sound: music=0 effects=0' "$RUNNER_TEMP/start.log"

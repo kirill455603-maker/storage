@@ -14,10 +14,29 @@ const HINT := Rect2(36, 1143, 172, 100)
 const UNDO := Rect2(512, 1143, 172, 100)
 const GUIDE := Rect2(604, 14, 90, 96)
 const BONUS := Rect2(100, 1070, 520, 92)
+const MUSIC := Rect2(42, 870, 310, 84)
+const SOUNDS := Rect2(368, 870, 310, 84)
+const TRAIN := Rect2(42, 969, 636, 91)
+const LESSON := [
+	[Shift.INTAKE, Shift.RESERVE, "Уберите обувь в запас"],
+	[Shift.RESERVE, 5, "Поставьте обувь рядом с другой парой"],
+	[-1, -1, "Есть три соседние коробки. Отправьте их"],
+	[15, 12, "Перенесите чашку к книгам"],
+	[Shift.INTAKE, 14, "Добавьте книги с приёмки"],
+	[-1, -1, "Заказ готов. Нажмите «Отправить»"],
+]
+var sound := preload("res://game/sound.gd").new()
+var audio_started := false
+var step := 0
+var congratulating := false
+var pulse := 0.0
+var rotating := false
+var dropped := -1
+var accepted := false
 enum Action { GUIDE, MENU, SEND, NEXT, AGAIN, HINT, UNDO, BONUS,
-	WALLET, PREV, MORE, LAST, PAIR_HINT, PAIR_RESET,
+	WALLET, MUSIC, SOUNDS, TRAIN, SKIP, PAIR_HINT, PAIR_RESET,
 	TAB = 20, CLAIM = 30, BUY = 40, SECTION = 50, DECOR = 60,
-	MEDAL = 70, BOOK = 80, PICK = 90 }
+	MEDAL = 70, BOOK = 80, PAGE = 82, PICK = 90 }
 const NONE := -1
 const MOUSE := -2
 
@@ -55,12 +74,34 @@ func _ready() -> void:
 	print_debug("Warehouse puzzle: solved=%d streak=%d" % [int(puzzle.solved()), puzzle.streak])
 	print_debug("Warehouse depot: level=%d lights=%d medal=%d" % [
 			campaign.rank() + 1, int(campaign.depot.enabled[0]), int(campaign.depot.claimed[0])])
+	add_child(sound)
+	sound.configure(false, campaign.sounds)
+	print_debug("Warehouse sound: music=%d effects=%d" % [int(campaign.music), int(campaign.sounds)])
 	set_process(false)
+	if not campaign.trained and not save_path.is_empty():
+		_train()
 	clock.wait_time = 5.0
 	clock.timeout.connect(_refresh_day)
 	add_child(clock)
 	clock.start()
 	print_debug("Warehouse ready")
+
+
+func _train() -> void:
+	choosing = false
+	helping = false
+	practice = Shift.new()
+	step = 0
+	pulse = 0.0
+	advice.clear()
+	set_process(true)
+
+
+func _end_training() -> void:
+	practice = null
+	campaign.trained = true
+	_clear_effect()
+	_save()
 
 
 func _refresh_day() -> void:
@@ -78,6 +119,8 @@ func _effect(seconds: float, coins := 0) -> void:
 	effect_length = seconds
 	effect_time = 0.0
 	gain = coins
+	if coins != 0 and cargo.is_empty():
+		sound.play("reward")
 	set_process(true)
 
 
@@ -86,13 +129,17 @@ func _clear_effect() -> void:
 	cargo.clear()
 	swapping.clear()
 	landing = NONE
+	rotating = false
+	congratulating = false
+	accepted = false
 	gain = 0
-	set_process(false)
+	set_process(practice != null)
 
 
 func _process(delta: float) -> void:
+	pulse = fmod(pulse + delta, 1.6)
 	effect_time += delta
-	if effect_time >= effect_length:
+	if effect_length > 0 and effect_time >= effect_length:
 		_clear_effect()
 	queue_redraw()
 
@@ -128,9 +175,21 @@ func slot_at(pos: Vector2) -> int:
 
 func _action_at(pos: Vector2) -> int:
 	if helping:
+		if MUSIC.has_point(pos):
+			return Action.MUSIC
+		if SOUNDS.has_point(pos):
+			return Action.SOUNDS
+		if TRAIN.has_point(pos):
+			return Action.TRAIN
 		return Action.GUIDE if BACK.has_point(pos) or GUIDE.has_point(pos) or MENU.has_point(pos) else NONE
 	if GUIDE.has_point(pos):
 		return Action.GUIDE
+	if practice != null:
+		if WALLET.has_point(pos):
+			return Action.SKIP
+		if ACTION.has_point(pos) and not shift.selected.is_empty():
+			return Action.SEND
+		return NONE
 	if WALLET.has_point(pos):
 		return Action.WALLET
 	if MENU.has_point(pos):
@@ -142,13 +201,10 @@ func _action_at(pos: Vector2) -> int:
 			if tab_rect(i).has_point(pos):
 				return Action.TAB + i
 		if tab == Tab.SHIFTS:
-			if LAST.has_point(pos):
-				return Action.LAST
-			if PREV.has_point(pos):
-				return Action.PREV
-			if MORE.has_point(pos):
-				return Action.MORE
-			for i in range(page * PER_PAGE, (page + 1) * PER_PAGE):
+			for i in page_count():
+				if page_rect(i).has_point(pos):
+					return Action.PAGE + i
+			for i in range(page * PER_PAGE, mini((page + 1) * PER_PAGE, Campaign.COUNT)):
 				if i <= campaign.cleared and row_rect(i).has_point(pos):
 					return Action.PICK + i
 		elif tab == Tab.PUZZLE:
@@ -204,7 +260,12 @@ func _activate(action: int) -> void:
 		pair_hint.clear()
 	if action != Action.HINT:
 		advice.clear()
-	if action >= Action.BOOK and action < Action.PICK:
+	if action not in [Action.SEND, Action.SOUNDS]:
+		sound.play("tap")
+	if action >= Action.PAGE and action < Action.PICK:
+		page = action - Action.PAGE
+		return
+	if action >= Action.BOOK and action < Action.PAGE:
 		medal_page = action - Action.BOOK
 		return
 	if action >= Action.MEDAL and action < Action.BOOK:
@@ -246,8 +307,19 @@ func _activate(action: int) -> void:
 			choosing = true
 			tab = Tab.STORE
 			return
-		Action.PREV, Action.MORE, Action.LAST:
-			page = action - Action.PREV
+		Action.MUSIC, Action.SOUNDS:
+			if action == Action.MUSIC:
+				campaign.music = not campaign.music
+			else:
+				campaign.sounds = not campaign.sounds
+			sound.configure(campaign.music, campaign.sounds)
+			if action == Action.SOUNDS:
+				sound.play("tap")
+		Action.TRAIN:
+			_train()
+			return
+		Action.SKIP:
+			_end_training()
 			return
 		Action.GUIDE:
 			helping = not helping
@@ -272,7 +344,21 @@ func _activate(action: int) -> void:
 		Action.SEND:
 			for slot in shift.selected:
 				cargo.append([center(slot), shift.board[slot]])
+			if practice != null:
+				if practice.send():
+					step += 1
+					if step == LESSON.size():
+						_end_training()
+						sound.play("finish")
+						congratulating = true
+						print_debug("Warehouse training completed")
+						_effect(1.3)
+					else:
+						sound.play("dispatch")
+						_effect(0.84)
+				return
 			if campaign.send():
+				sound.play("finish" if shift.finished() else "dispatch")
 				_effect(1.2 if shift.finished() else 0.84, campaign.last_gain)
 		Action.NEXT:
 			if not campaign.select(shift.level + 1):
@@ -300,7 +386,11 @@ func _input(event: InputEvent) -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_MOUSE_EXIT:
+	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT]:
+		sound.pause_audio(true)
+	elif what in [NOTIFICATION_APPLICATION_RESUMED, NOTIFICATION_APPLICATION_FOCUS_IN]:
+		sound.pause_audio(false)
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_MOUSE_EXIT, NOTIFICATION_APPLICATION_PAUSED]:
 		_cancel()
 
 
@@ -324,12 +414,17 @@ func _play_pair(target: int) -> void:
 		return
 	picked = NONE
 	swapping = [from, target]
+	if reward == 0:
+		sound.play("drop")
 	_effect(1.0 if puzzle.solved() else 0.26, reward)
 	_save()
 
 
 func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 	if down and not canceled and pointer == NONE:
+		if not audio_started:
+			audio_started = true
+			sound.configure(campaign.music, campaign.sounds)
 		pressed_action = _action_at(pos)
 		if pressed_action == NONE and choosing and tab == Tab.PUZZLE and not helping:
 			if puzzle.solved():
@@ -343,10 +438,13 @@ func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 			var slot := slot_at(pos)
 			if helping or choosing or shift.finished() or shift.item_at(slot) == Shift.EMPTY:
 				return
+			if practice != null and slot != LESSON[step][0]:
+				return
 			if slot == Shift.INTAKE and shift.intake_full():
 				return
 			_clear_effect()
 			source = slot
+			sound.play("lift")
 		pointer = id
 		_drag(pos)
 	elif pointer == id and (not down or canceled):
@@ -358,11 +456,23 @@ func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 			elif source != NONE:
 				landing = source
 				drop_from = pos - Vector2(0, 34 if id != MOUSE else 0)
-				if shift.move(source, slot_at(pos)):
-					landing = slot_at(pos)
+				dropped = slot_at(pos)
+				var scanning := shift.needs_scan() and dropped == shift.scanner()
+				var guided := practice != null
+				accepted = (not guided or dropped == LESSON[step][1]) and shift.move(source, dropped)
+				if accepted:
+					rotating = source == Shift.INTAKE and shift.layout.has("rotor")
+					landing = shift.landing_slot(source, dropped)
 					advice.clear()
-					_save()
-				_effect(0.24)
+					if guided:
+						step += 1
+						pulse = 0
+					else:
+						_save()
+					sound.play("ready" if not shift.selected.is_empty() else ("scan" if scanning else "drop"))
+				else:
+					sound.play("return")
+				_effect(0.38 if rotating else 0.26)
 		_cancel()
 
 
@@ -404,18 +514,26 @@ func _draw() -> void:
 	_floor()
 	_docks()
 	_button(ACTION, "Отправить", not shift.selected.is_empty())
-	_button(HINT, "Скрыть" if not advice.is_empty() else "Подсказка", shift.selected.is_empty())
-	_button(UNDO, "Назад · %d" % shift.history.size(), not shift.history.is_empty())
+	_button(HINT, "Скрыть" if not advice.is_empty() else "Подсказка", practice == null and shift.selected.is_empty())
+	_button(UNDO, "Назад · %d" % (shift.history.size() if practice == null else 0), practice == null and not shift.history.is_empty())
 	for slot in Shift.SIZE + 2:
 		var item := shift.item_at(slot)
 		if slot == Shift.INTAKE and shift.intake_full():
 			continue
 		if item != Shift.EMPTY and slot != source and slot != landing:
-			crate(item, center(slot), slot in shift.selected)
+			var at := center(slot)
+			if rotating and slot in shift.layout.rotor:
+				var previous: int = shift.layout.rotor[shift.layout.rotor.find(slot) - 1]
+				at = center(previous).lerp(at, smoothstep(0.0, 0.38, effect_time))
+			crate(item, at, slot in shift.selected)
 	if landing != NONE:
-		var t := minf(1, effect_time / 0.24)
+		var t := minf(1, effect_time / effect_length)
 		var dest := center(landing)
 		var animated := drop_from.lerp(dest, 1.0 - pow(1.0 - t, 3.0))
+		if rotating and dropped != landing:
+			animated = center(dropped).lerp(dest, smoothstep(0.0, 1.0, t))
+		if accepted:
+			sparks(dest, t, MINT if landing in shift.selected else GOLD)
 		animated.y -= 9 * absf(sin(t * TAU)) * (1 - t)
 		crate(shift.item_at(landing), animated, landing in shift.selected)
 	_marks()
@@ -436,13 +554,34 @@ func _draw() -> void:
 			panel(Rect2(at - Vector2(60, 60), Vector2(120, 120)), Color.TRANSPARENT, 17,
 					GOLD if i == 0 else MINT, 7)
 		guide_arrow(center(advice[0]), center(advice[1]))
+	if practice != null:
+		_training_marks()
 	if source != NONE:
 		var target := slot_at(finger)
-		if shift.can_move(source, target):
+		if shift.can_move(source, target) and (practice == null or target == LESSON[step][1]):
 			panel(Rect2(center(target) - Vector2(59, 59), Vector2(118, 118)),
 					Color(0.4, 1, 0.7, 0.2), 14, MINT, 4)
 		crate(shift.item_at(source), finger - Vector2(0, 34 if pointer != MOUSE else 0))
 	_overlay()
+
+
+func _training_marks() -> void:
+	var pair: Array = LESSON[step]
+	var blink := 0.5 + 0.5 * sin(pulse * TAU / 1.6)
+	if pair[0] == NONE:
+		panel(ACTION.grow(6 + 4 * blink), Color.TRANSPARENT, 28, GOLD, 5)
+		return
+	var start := center(pair[0])
+	var end := center(pair[1])
+	for pos in [start, end]:
+		panel(Rect2(pos - Vector2.ONE * 62, Vector2.ONE * 124).grow(4 * blink),
+				Color.TRANSPARENT, 22, GOLD if pos == start else MINT, 6)
+	if source == NONE and effect_length == 0:
+		guide_arrow(start, end)
+		var cursor := start.lerp(end, smoothstep(0.1, 1.4, pulse))
+		draw_circle(cursor, 23, Color(1, 1, 1, 0.45))
+		draw_circle(cursor, 15, PAPER)
+		draw_circle(cursor, 9, INK)
 
 
 func _marks() -> void:
@@ -463,18 +602,31 @@ func _marks() -> void:
 				symbol(shift.required_at(slot), pin, 0.46)
 			else:
 				star(pin, 17, INK)
+	if shift.layout.has("rotor"):
+		var ring: Array = shift.layout.rotor
+		var hub := (center(ring[0]) + center(ring[2])) * 0.5
+		draw_circle(hub, 28, INK)
+		draw_arc(hub, 17, -PI * 0.95, PI * 0.62, 24, GOLD, 5, true)
+		draw_colored_polygon(PackedVector2Array([hub + Vector2(-14, 14), hub + Vector2(0, 6), hub + Vector2(-3, 25)]), GOLD)
 	if shift.needs_scan():
 		var at := center(shift.scanner())
 		var violet := Color("#e1a3ff")
 		panel(Rect2(at - Vector2(60, 60), Vector2(120, 120)), Color(0.58, 0.21, 0.93, 0.15), 18, violet, 6)
 		panel(Rect2(at + Vector2(-51, 11), Vector2(102, 36)), INK, 10)
-		label_at("СКАН", at.x - 50, at.y + 38, 24, violet, 100)
+		var nameplate := "СКАН"
+		if shift.layout.has("seal"):
+			nameplate = "2 / 2" if shift.scanned else "1 / 2"
+		label_at(nameplate, at.x - 50, at.y + 38, 24, violet, 100)
 
 
 func _overlay() -> void:
 	if effect_length <= 0.0:
 		return
 	var t := clampf(effect_time / effect_length, 0, 1)
+	if congratulating:
+		panel(Rect2(88, 496, 544, 126), INK, 24, MINT, 3)
+		label_at("Обучение пройдено!", 0, 572, 38, MINT, 720)
+		confetti(t)
 	if not cargo.is_empty():
 		if shift.finished():
 			confetti(t)
@@ -488,6 +640,14 @@ func _overlay() -> void:
 
 
 func _header() -> void:
+	if practice != null and not helping:
+		panel(MENU, Color("#204659"), 22)
+		label_at("Обучение    %d / 6" % (step + 1), 27, 65, 31, PAPER, 378)
+		for i in LESSON.size():
+			panel(Rect2(61 + 53 * i, 83, 44, 8), MINT if i <= step else INK, 4)
+		hub_label(WALLET, "Пропустить", false)
+		hub_label(GUIDE, "?", false)
+		return
 	panel(MENU, Color("#204659"), 22, MINT if campaign.depot.enabled[Depot.Decor.SIGN] else Color.TRANSPARENT, 3)
 	draw_texture_rect(LOGO, Rect2(33, 25, 74, 74), false)
 	label_at("Склад на смене", 111, 55, 27, PAPER)
@@ -510,11 +670,21 @@ func _ticket() -> void:
 	var need := shift.order()
 	panel(Rect2(36, 134, 648, 184), INK.darkened(0.45), 24)
 	panel(Rect2(36, 126, 648, 184), PAPER, 24)
-	label_at("ЗАКАЗ  %d / 5" % (shift.completed + 1), 65, 175, 31, INK)
-	coin(Vector2(300, 162), 17)
-	label_at("+%d" % (Economy.ORDER_PAY + campaign.rank()), 327, 172, 26, INK)
-	star(Vector2(443, 162), 19, Color("#df8d26"))
-	label_at("Ходы  %d / %d" % [shift.moves, shift.target_moves()], 473, 173, 25, INK)
+	var accent := MINT if not shift.selected.is_empty() else GOLD
+	panel(Rect2(36, 148, 10, 137), accent, 5)
+	for x in [36, 684]:
+		draw_circle(Vector2(x, 195), 10, INK)
+	for i in (2 if practice != null else 5):
+		panel(Rect2(64 + i * 40, 181, 32, 6), Color("#1a9576") if i < shift.completed else (Color("#ef9e2b") if i == shift.completed else Color("#ded2b5")), 3)
+	var orders := 2 if practice != null else 5
+	label_at("ЗАКАЗ  %d / %d" % [shift.completed + 1, orders], 65, 168, 30, INK)
+	if practice != null:
+		label_at("Пробная сборка", 409, 172, 25, INK)
+	else:
+		coin(Vector2(300, 162), 17)
+		label_at("+%d" % (Economy.ORDER_PAY + campaign.rank()), 327, 172, 26, INK)
+		star(Vector2(443, 162), 19, Color("#df8d26"))
+		label_at("Ходы  %d / %d" % [shift.moves, shift.target_moves()], 473, 173, 25, INK)
 	draw_dashed_line(Vector2(60, 195), Vector2(660, 195), Color("#cdbf9e"), 3, 10)
 	var types := need.size() - need.count(0)
 	var part := 612.0 / types
@@ -540,12 +710,20 @@ func _ticket() -> void:
 func _floor() -> void:
 	var ready_to_send := not shift.selected.is_empty()
 	var hint := "Соедините коробки сторонами"
-	if ready_to_send:
+	if practice != null:
+		hint = LESSON[step][2]
+	elif ready_to_send:
 		hint = "Заказ собран! Можно отправлять"
 	elif not advice.is_empty():
 		hint = "Перенесите коробку по стрелке"
 	elif shift.needs_scan():
 		hint = "Перенесите коробку на сканер"
+		if shift.layout.has("seal"):
+			hint = "Печать 2 · Займите вторую рамку" if shift.scanned else "Печать 1 · Займите первую рамку"
+	elif shift.layout.has("rotor") and (shift.history.is_empty() or shift.moves <= 4):
+		hint = "Приёмка вращает четыре клетки"
+	elif shift.layout.has("mirror") and shift.completed % 2 == 1:
+		hint = "Контур отражён · Сверьте рамки"
 	elif shift.sorting():
 		hint = "Сверьте товары со значками в рамках"
 	elif shift.stencil():
@@ -563,7 +741,7 @@ func _floor() -> void:
 	elif (shift.level == 0 and shift.cursor == 0 and shift.board[6] == Shift.Item.SHOES
 			and shift.board[7] == Shift.Item.CUP):
 		hint = "Перетащите обувь с приёмки"
-	label_at(hint, 0, 367, 30, MINT if ready_to_send else MUTED, 720, false)
+	label_at(hint, 0, 365, 26 if practice != null else 30, MINT if ready_to_send else MUTED, 720, false)
 	panel(Rect2(26, 390, 668, 535), Color("#091c29"), 27)
 	panel(Rect2(26, 377, 668, 538), Color("#416275"), 27, Color("#587c8a"), 3)
 	for slot in Shift.SIZE:
@@ -577,7 +755,8 @@ func _floor() -> void:
 					draw_line(v + Vector2(-6, 10), v + Vector2(6, -10), GOLD, 9, true)
 			label_at("×", pos.x - 59, pos.y + 13, 42, MUTED, 118)
 			continue
-		panel(rect, Color("#173244"), 15, Color("#132b3b"), 3)
+		var rotor: bool = slot in shift.layout.get("rotor", [])
+		panel(rect, Color("#594931") if rotor else Color("#173244"), 15, GOLD if rotor else Color("#132b3b"), 3)
 		panel(Rect2(pos - Vector2(51, 51), Vector2(102, 7)), Color("#102936"), 4)
 		panel(Rect2(pos + Vector2(-46, 45), Vector2(92, 4)), Color("#28495b"), 2)
 		draw_line(pos - Vector2(9, 0), pos + Vector2(9, 0), Color("#305163"), 4)
@@ -599,6 +778,13 @@ func _docks() -> void:
 	for i in 10:
 		panel(Rect2(47 + 27 * i, 981, 20, 108), Color("#2a4b60"), 10)
 		panel(Rect2(50 + 27 * i, 991, 4, 88), Color("#406177"), 2)
+		for y in [988, 1082]:
+			draw_circle(Vector2(57 + i * 27, y), 4, Color("#6a8a99"))
+	for x in [75, 268]:
+		for i in 2:
+			var point := Vector2(x + i * 13, 1035)
+			draw_polyline(PackedVector2Array([point + Vector2(-6, -11), point + Vector2(4, 0),
+					point + Vector2(-6, 11)]), Color("#7592a2"), 4, true)
 	if shift.item_at(Shift.INTAKE) == Shift.EMPTY or shift.intake_full():
 		panel(Rect2(99, 1002, 162, 58), INK, 15)
 		label_at("Пауза" if shift.intake_full() else "Пусто", 99, 1042, 29, MUTED, 162)
@@ -650,17 +836,19 @@ func _results() -> void:
 	var final := shift.level == Campaign.COUNT - 1
 	panel(Rect2(48, 220, 624, 830), PAPER, 36)
 	for i in 3:
-		star(Vector2(234 + i * 126, 337 if i == 1 else 359), 64, Color("#ed9e22") if i < shift.stars() else Color("#d6c6a9"))
+		var progress := smoothstep(0.0, 0.34, effect_time - i * 0.14) if not cargo.is_empty() else 1.0
+		var radius := 64 * (0.1 + 0.9 * progress + 0.23 * sin(progress * PI))
+		star(Vector2(234 + i * 126, 337 if i == 1 else 359), radius, Color("#ed9e22") if i < shift.stars() else Color("#d6c6a9"))
 	label_at("Все смены пройдены!" if final else "Смена завершена!", 0, 478, 47, INK, 720)
 	label_at("Заказы 5 / 5     Ходы %d / %d" % [shift.moves, shift.target_moves()], 0, 545, 33, INK, 720)
 	label_at("Подсказок: %d     Рекорд: %d из 3" % [shift.hints, campaign.best[shift.level]], 0, 600, 29, INK, 720, false)
 	var news := ["Видна следующая коробка", "Можно отменить два хода",
 			"Видны две следующие коробки", "Можно отменить три хода"]
-	var progress_text := "Дальше — " + str(Shift.LEVELS[shift.level + 1].title) if not final else "Соберите все 72 звезды"
+	var progress_text := "Дальше — " + str(Shift.LEVELS[shift.level + 1].title) if not final else "Соберите все 102 звезды"
 	if shift.level < news.size():
 		progress_text = news[shift.level]
 	if final and campaign.best.count(3) == Campaign.COUNT:
-		progress_text = "Все 72 звезды собраны!"
+		progress_text = "Все 102 звезды собраны!"
 	label_at(progress_text, 0, 682, 30, INK, 720)
 	_button(NEXT, "Выбрать смену" if final else "Дальше", true)
 	_button(AGAIN, "Заново", true)
@@ -670,8 +858,8 @@ func _results() -> void:
 
 
 func _guide() -> void:
-	panel(Rect2(36, 140, 648, 913), PAPER, 28)
-	label_at("Как играть", 0, 212, 43, INK, 720)
+	panel(Rect2(36, 140, 648, 708), PAPER, 28)
+	label_at("Как играть", 0, 195, 37, INK, 720)
 	var lines := [
 		["Сборка", "Соедините коробки сторонами.", "Рамки и их значки входят в заказ."],
 		["Ходы", "Лишнюю коробку перенесите в запас.", "«Назад» отменяет ход до отправки."],
@@ -679,7 +867,15 @@ func _guide() -> void:
 		["Задания и магазин", "В меню смен есть задания на день.", "Нажмите на монеты для покупок."],
 		["Три звезды", "За смену, за цель по ходам и за игру", "без подсказок — по одной звезде."],
 	]
-	if choosing and tab == Tab.DEPOT:
+	if not choosing and shift.level >= 24:
+		lines = [
+			["Две печати", "Положите коробку на 1, затем на 2.", "Можно использовать разные коробки."],
+			["Отражение", "После отправки контур меняет", "сторону. Сверяйте адреса заново."],
+			["Платформа", "Любой ход с приёмки вращает", "четыре клетки по часовой стрелке."],
+			["Перестановки", "Переносы с поля и из запаса", "не поворачивают платформу."],
+			["Отмена", "Кнопка «Назад» вернёт и коробки,", "и отметки сканеров."],
+		]
+	elif choosing and tab == Tab.DEPOT:
 		lines = [
 			["Развитие", "Проходите новые смены. С каждым", "уровнем заказ приносит на 1 больше."],
 			["Декор", "Нажмите «Купить» для установки.", "Повторная установка бесплатна."],
@@ -696,8 +892,11 @@ func _guide() -> void:
 			["Серия", "Решайте пазл каждый день.", "В полночь появится новая задача."],
 		]
 	for i in lines.size():
-		var y := 282 + i * 158
-		label_at(lines[i][0], 70, y, 34, INK)
-		label_at(lines[i][1], 70, y + 46, 28, INK, 0, false)
-		label_at(lines[i][2], 70, y + 84, 28, INK, 0, false)
+		var y := 243 + i * 122
+		label_at(lines[i][0], 70, y, 29, INK)
+		label_at(lines[i][1], 70, y + 36, 26, INK, 0, false)
+		label_at(lines[i][2], 70, y + 69, 26, INK, 0, false)
+	hub_label(MUSIC, "Музыка · " + ("вкл" if campaign.music else "выкл"), campaign.music)
+	hub_label(SOUNDS, "Звуки · " + ("вкл" if campaign.sounds else "выкл"), campaign.sounds)
+	hub_label(TRAIN, "Повторить обучение", false)
 	_button(BACK, "Вернуться", true)
