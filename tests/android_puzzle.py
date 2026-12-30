@@ -15,7 +15,7 @@ def read_board():
     if (width, height) != (720, 1280) or fmt not in (1, 2):
         raise RuntimeError("Unexpected frame format")
     pixels = memoryview(frame)[-width * height * 4:]
-    palette = [bytes.fromhex(color) for color in ("ff8969", "61ccf7", "ffd45e")]
+    palette = [bytes.fromhex(color) for color in ("b799ff", "76dc92", "ff90bf")]
     board = []
     for i in range(9):
         x, y = center(i)

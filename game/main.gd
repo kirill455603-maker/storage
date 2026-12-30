@@ -1,6 +1,6 @@
 extends "res://game/hub.gd"
 const LOGO := preload("res://game/icon.svg")
-const NAMES := ["Обувь", "Посуда", "Книги"]
+const NAMES := ["Обувь", "Посуда", "Книги", "Техника", "Цветы", "Подарки"]
 const SLOT := 126
 const FIRST := Vector2(108, 459)
 const INTAKE_CENTER := Vector2(180, 1031)
@@ -15,7 +15,9 @@ const UNDO := Rect2(512, 1143, 172, 100)
 const GUIDE := Rect2(604, 14, 90, 96)
 const BONUS := Rect2(100, 1070, 520, 92)
 enum Action { GUIDE, MENU, SEND, NEXT, AGAIN, HINT, UNDO, BONUS,
-	WALLET, PREV, MORE, PAIR_HINT, PAIR_RESET, TAB = 20, CLAIM = 30, BUY = 40, PICK = 50 }
+	WALLET, PREV, MORE, LAST, PAIR_HINT, PAIR_RESET,
+	TAB = 20, CLAIM = 30, BUY = 40, SECTION = 50, DECOR = 60,
+	MEDAL = 70, BOOK = 80, PICK = 90 }
 const NONE := -1
 const MOUSE := -2
 
@@ -51,6 +53,8 @@ func _ready() -> void:
 	print_debug("Warehouse wallet: coins=%d history=%d claimed=%d" % [
 			campaign.economy.coins, int(campaign.economy.owned[0]), int(campaign.economy.claimed[0])])
 	print_debug("Warehouse puzzle: solved=%d streak=%d" % [int(puzzle.solved()), puzzle.streak])
+	print_debug("Warehouse depot: level=%d lights=%d medal=%d" % [
+			campaign.rank() + 1, int(campaign.depot.enabled[0]), int(campaign.depot.claimed[0])])
 	set_process(false)
 	clock.wait_time = 5.0
 	clock.timeout.connect(_refresh_day)
@@ -138,6 +142,8 @@ func _action_at(pos: Vector2) -> int:
 			if tab_rect(i).has_point(pos):
 				return Action.TAB + i
 		if tab == Tab.SHIFTS:
+			if LAST.has_point(pos):
+				return Action.LAST
 			if PREV.has_point(pos):
 				return Action.PREV
 			if MORE.has_point(pos):
@@ -150,6 +156,21 @@ func _action_at(pos: Vector2) -> int:
 				return Action.PAIR_HINT
 			if PUZZLE_RESET.has_point(pos) and puzzle.moves > 0:
 				return Action.PAIR_RESET
+		elif tab == Tab.DEPOT:
+			for i in Section.size():
+				if section_rect(i).has_point(pos):
+					return Action.SECTION + i
+			if section == Section.STYLE:
+				for i in Depot.DECOR.size():
+					if decor_rect(i).has_point(pos) and pos.x >= 435:
+						return Action.DECOR + i
+			elif section == Section.MEDALS:
+				for i in 2:
+					if medal_page_rect(i).has_point(pos):
+						return Action.BOOK + i
+				for i in range(medal_page * MEDAL_PAGE, (medal_page + 1) * MEDAL_PAGE):
+					if medal_rect(i).has_point(pos) and campaign.medal_ready(i):
+						return Action.MEDAL + i
 		elif tab == Tab.DAILY:
 			for i in 3:
 				if task_rect(i).has_point(pos) and campaign.economy.ready(i):
@@ -183,7 +204,25 @@ func _activate(action: int) -> void:
 		pair_hint.clear()
 	if action != Action.HINT:
 		advice.clear()
-	if action >= Action.BUY and action < Action.PICK:
+	if action >= Action.BOOK and action < Action.PICK:
+		medal_page = action - Action.BOOK
+		return
+	if action >= Action.MEDAL and action < Action.BOOK:
+		var reward := campaign.claim_medal(action - Action.MEDAL)
+		if reward > 0:
+			_effect(0.8, reward)
+			_save()
+		return
+	if action >= Action.DECOR and action < Action.MEDAL:
+		var balance := campaign.economy.coins
+		if campaign.depot.decorate(action - Action.DECOR, campaign.economy):
+			_effect(0.7, campaign.economy.coins - balance)
+			_save()
+		return
+	if action >= Action.SECTION and action < Action.DECOR:
+		section = (action - Action.SECTION) as Section
+		return
+	if action >= Action.BUY and action < Action.SECTION:
 		if campaign.buy(action - Action.BUY):
 			_effect(0.7, -Economy.SHOP[action - Action.BUY][2])
 			_save()
@@ -207,8 +246,8 @@ func _activate(action: int) -> void:
 			choosing = true
 			tab = Tab.STORE
 			return
-		Action.PREV, Action.MORE:
-			page = int(action == Action.MORE)
+		Action.PREV, Action.MORE, Action.LAST:
+			page = action - Action.PREV
 			return
 		Action.GUIDE:
 			helping = not helping
@@ -280,7 +319,7 @@ func _play_pair(target: int) -> void:
 		if not puzzle.can_swap(from, target):
 			picked = NONE if picked == target else target
 			return
-	var reward := campaign.economy.puzzle_move(from, target)
+	var reward := campaign.puzzle_move(from, target)
 	if reward < 0:
 		return
 	picked = NONE
@@ -440,7 +479,7 @@ func _overlay() -> void:
 		if shift.finished():
 			confetti(t)
 		else:
-			dispatch_effect(cargo, t)
+			dispatch_effect(cargo, t, Color("#27d8de") if campaign.depot.enabled[Depot.Decor.VAN] else MINT)
 	if gain != 0:
 		var y := 202.0 - 76.0 * sin(t * PI * 0.5)
 		panel(Rect2(430, y - 28, 147, 56), INK, 24, GOLD, 2)
@@ -449,13 +488,13 @@ func _overlay() -> void:
 
 
 func _header() -> void:
-	panel(MENU, Color("#204659"), 22)
+	panel(MENU, Color("#204659"), 22, MINT if campaign.depot.enabled[Depot.Decor.SIGN] else Color.TRANSPARENT, 3)
 	draw_texture_rect(LOGO, Rect2(33, 25, 74, 74), false)
 	label_at("Склад на смене", 111, 55, 27, PAPER)
 	label_at("Смена %d / %d" % [shift.level + 1, Campaign.COUNT], 111, 91, 26, GOLD)
 	for y in [49, 63, 77]:
 		panel(Rect2(352, y, 35, 5), PAPER, 2)
-	if available_reward():
+	if available_reward() or available_medal():
 		draw_circle(Vector2(389, 32), 12, Color("#ff7756"))
 		draw_circle(Vector2(389, 32), 6, PAPER)
 	panel(WALLET, INK, 22, Color("#477589"), 2)
@@ -473,14 +512,22 @@ func _ticket() -> void:
 	panel(Rect2(36, 126, 648, 184), PAPER, 24)
 	label_at("ЗАКАЗ  %d / 5" % (shift.completed + 1), 65, 175, 31, INK)
 	coin(Vector2(300, 162), 17)
-	label_at("+5", 327, 172, 26, INK)
+	label_at("+%d" % (Economy.ORDER_PAY + campaign.rank()), 327, 172, 26, INK)
 	star(Vector2(443, 162), 19, Color("#df8d26"))
 	label_at("Ходы  %d / %d" % [shift.moves, shift.target_moves()], 473, 173, 25, INK)
 	draw_dashed_line(Vector2(60, 195), Vector2(660, 195), Color("#cdbf9e"), 3, 10)
-	var part := 612.0 / (3 - need.count(0))
+	var types := need.size() - need.count(0)
+	var part := 612.0 / types
 	var left := 54.0
 	for kind in need.size():
 		if need[kind] == 0:
+			continue
+		if types > 3:
+			var badge := Vector2(left + part * 0.5, 233)
+			draw_circle(badge, 32, PAINT[kind])
+			symbol(kind, badge, 0.70)
+			label_at("×%d" % need[kind], left, 298, 29, INK, part)
+			left += part
 			continue
 		var point := Vector2(left + part / 2 - 54, 252)
 		draw_circle(point, 36, PAINT[kind])
@@ -535,6 +582,9 @@ func _floor() -> void:
 		panel(Rect2(pos + Vector2(-46, 45), Vector2(92, 4)), Color("#28495b"), 2)
 		draw_line(pos - Vector2(9, 0), pos + Vector2(9, 0), Color("#305163"), 4)
 		draw_line(pos - Vector2(0, 9), pos + Vector2(0, 9), Color("#305163"), 4)
+	if campaign.depot.enabled[Depot.Decor.LIGHTS]:
+		for y in [388, 904]:
+			lights(222, y, 7, 46)
 	for y in [389, 903]:
 		for side in [64, 548]:
 			for i in 7:
@@ -567,6 +617,11 @@ func _docks() -> void:
 			draw_line(p, p + Vector2(signf(540 - x) * 22, 0), MUTED, 4)
 			draw_line(p, p + Vector2(0, signf(1035 - y) * 18), MUTED, 4)
 	label_at("+", 396, 1050, 48, MUTED, 288)
+	if campaign.depot.enabled[Depot.Decor.PLANTS]:
+		for x in [71, 649]:
+			draw_set_transform(origin() + Vector2(x, 960), 0, Vector2.ONE * 0.52)
+			shrub(0, 0)
+		draw_set_transform(origin())
 
 
 func _button(rect: Rect2, caption: String, enabled: bool) -> void:
@@ -601,11 +656,11 @@ func _results() -> void:
 	label_at("Подсказок: %d     Рекорд: %d из 3" % [shift.hints, campaign.best[shift.level]], 0, 600, 29, INK, 720, false)
 	var news := ["Видна следующая коробка", "Можно отменить два хода",
 			"Видны две следующие коробки", "Можно отменить три хода"]
-	var progress_text := "Дальше — " + str(Shift.LEVELS[shift.level + 1].title) if not final else "Соберите все 48 звёзд"
+	var progress_text := "Дальше — " + str(Shift.LEVELS[shift.level + 1].title) if not final else "Соберите все 72 звезды"
 	if shift.level < news.size():
 		progress_text = news[shift.level]
 	if final and campaign.best.count(3) == Campaign.COUNT:
-		progress_text = "Все 48 звёзд собраны!"
+		progress_text = "Все 72 звезды собраны!"
 	label_at(progress_text, 0, 682, 30, INK, 720)
 	_button(NEXT, "Выбрать смену" if final else "Дальше", true)
 	_button(AGAIN, "Заново", true)
@@ -624,7 +679,15 @@ func _guide() -> void:
 		["Задания и магазин", "В меню смен есть задания на день.", "Нажмите на монеты для покупок."],
 		["Три звезды", "За смену, за цель по ходам и за игру", "без подсказок — по одной звезде."],
 	]
-	if choosing and tab == Tab.PUZZLE:
+	if choosing and tab == Tab.DEPOT:
+		lines = [
+			["Развитие", "Проходите новые смены. С каждым", "уровнем заказ приносит на 1 больше."],
+			["Декор", "Нажмите «Купить» для установки.", "Повторная установка бесплатна."],
+			["Достижения", "Заберите монеты за каждую цель.", "Награды не сгорают в полночь."],
+			["Товары", "С 17-й смены появится техника,", "с 19-й — цветы, с 21-й — подарки."],
+			["Пазл дня", "Все новые товары можно увидеть", "в пазле уже сейчас."],
+		]
+	elif choosing and tab == Tab.PUZZLE:
 		lines = [
 			["Сортировка", "Соберите под каждым значком", "три коробки с таким же товаром."],
 			["Обмен", "Коснитесь двух соседей по стороне", "или перетащите одного на другого."],

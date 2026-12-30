@@ -1,13 +1,14 @@
-extends "res://game/art.gd"
+extends "res://game/depot_view.gd"
 
 const Campaign := preload("res://game/campaign.gd")
 const Economy := preload("res://game/economy.gd")
 const Shift := preload("res://game/shift.gd")
 const WALLET := Rect2(417, 14, 176, 96)
-const PREV := Rect2(38, 962, 309, 90)
-const MORE := Rect2(373, 962, 309, 90)
+const PREV := Rect2(38, 962, 206, 90)
+const MORE := Rect2(257, 962, 206, 90)
+const LAST := Rect2(476, 962, 206, 90)
 const PER_PAGE := 8
-enum Tab { SHIFTS, DAILY, STORE, PUZZLE }
+enum Tab { SHIFTS, DAILY, STORE, PUZZLE, DEPOT }
 const PUZZLE_HINT := Rect2(40, 971, 310, 97)
 const PUZZLE_RESET := Rect2(370, 971, 310, 97)
 const Puzzle := preload("res://game/daily_puzzle.gd")
@@ -27,7 +28,7 @@ var tab := Tab.SHIFTS
 
 
 func tab_rect(index: int) -> Rect2:
-	return Rect2(24 + index * 170, 137, 162, 83)
+	return Rect2(20 + index * 137, 137, 131, 83)
 
 
 func row_rect(index: int) -> Rect2:
@@ -50,16 +51,23 @@ func available_reward() -> bool:
 	return false
 
 
+func available_medal() -> bool:
+	for i in Depot.MEDALS.size():
+		if campaign.medal_ready(i):
+			return true
+	return false
+
+
 func hub_label(rect: Rect2, caption: String, on: bool) -> void:
 	panel(rect, GOLD if on else Color("#234658"), 20)
-	label_at(caption, rect.position.x, rect.get_center().y + 9, 25 if rect.size.x < 200 else 29, INK if on else PAPER, rect.size.x)
+	label_at(caption, rect.position.x, rect.get_center().y + 9, 23 if rect.size.x < 200 else 26, INK if on else PAPER, rect.size.x)
 
 
 func draw_hub() -> void:
 	for i in Tab.size():
 		var rect := tab_rect(i)
-		hub_label(rect, ["Смены", "Задания", "Магазин", "Пазл дня"][i], i == tab)
-		if i == Tab.DAILY and available_reward():
+		hub_label(rect, ["Смены", "Задания", "Магазин", "Пазл дня", "Склад"][i], i == tab)
+		if (i == Tab.DAILY and available_reward()) or (i == Tab.DEPOT and available_medal()):
 			draw_circle(rect.end - Vector2(18, 68), 10, Color("#ff7453"))
 	match tab:
 		Tab.SHIFTS:
@@ -70,6 +78,10 @@ func draw_hub() -> void:
 			_shop()
 		Tab.PUZZLE:
 			_puzzle()
+		Tab.DEPOT:
+			depot_panel(campaign)
+			if available_medal():
+				draw_circle(Vector2(671, 250), 10, PAINT[0])
 
 
 func _shift_list() -> void:
@@ -101,6 +113,7 @@ func _shift_list() -> void:
 			label_at("После смены %d" % i, x + 74, y + 113, 24, MUTED, 0, false)
 	hub_label(PREV, "Смены 1–8", page == 0)
 	hub_label(MORE, "Смены 9–16", page == 1)
+	hub_label(LAST, "Смены 17–24", page == 2)
 
 
 func _daily() -> void:
@@ -170,9 +183,9 @@ func _puzzle() -> void:
 	label_at("Ходы  %d     ·     Минимум  %d" % [puzzle.moves, puzzle.target()], 0, 325, 29, MUTED, 720, false)
 	for i in 3:
 		var x := puzzle_center(i).x
-		panel(Rect2(x - 79, 351, 158, 519), Color("#102b3c"), 28, PAINT[i].darkened(0.35), 3)
-		panel(Rect2(x - 77, 353, 154, 72), PAINT[i], 23)
-		symbol(i, Vector2(x, 389), 0.81)
+		panel(Rect2(x - 79, 351, 158, 519), Color("#102b3c"), 28, PAINT[i + 3].darkened(0.35), 3)
+		panel(Rect2(x - 77, 353, 154, 72), PAINT[i + 3], 23)
+		symbol(i + 3, Vector2(x, 389), 0.81)
 		for y in [576, 720]:
 			draw_dashed_line(Vector2(x - 63, y), Vector2(x + 63, y), Color("#36586c"), 3, 10)
 	var status := "Соберите столбцы, меняя соседей местами"
@@ -204,11 +217,11 @@ func puzzle_boxes(t: float, held: int, pos: Vector2) -> void:
 			at = other.lerp(at, f) + other.direction_to(at).orthogonal() * sin(f * PI) * 38
 		elif i == held:
 			continue
-		crate(kind, at, i % 3 == kind and i not in swapping)
+		crate(kind + 3, at, i % 3 == kind and i not in swapping)
 		if i == picked or i in pair_hint or puzzle.can_swap(picked, i):
 			var color := GOLD if i == picked or i in pair_hint else MINT
 			panel(Rect2(at - Vector2(68, 68), Vector2(136, 136)), Color.TRANSPARENT, 22, color, 5)
 	if not pair_hint.is_empty():
 		guide_arrow(puzzle_center(pair_hint[0]), puzzle_center(pair_hint[1]))
 	if held >= 0:
-		crate(int(puzzle.board[held]), pos - Vector2(0, 22))
+		crate(int(puzzle.board[held]) + 3, pos - Vector2(0, 22))

@@ -26,6 +26,7 @@ func _run() -> void:
 		dock_rules, hint_playthrough, undo_and_records, old_save, rewarded_ads, help_and_controls,
 		daily_tasks, shop, migration, scanner_rules, marked_cells, hub_controls,
 		puzzle_table, puzzle_rewards, puzzle_saves, puzzle_controls,
+		depot_rewards, depot_controls, depot_migration, cargo_types,
 	]
 	for test in cases:
 		var before := failures
@@ -218,7 +219,7 @@ func arrange(g: Shift) -> bool:
 		elif not g.move(pad, HOLD) or not g.move(HOLD, pad):
 			return false
 	var used := []
-	for kind in 3:
+	for kind in g.order().size():
 		for n in g.order()[kind]:
 			var target: int = (AREAS[g.level] if g.level < 6 else Shift.ROUTES[g.level])[used.size()]
 			if g.item_at(target) != kind:
@@ -241,7 +242,7 @@ func arrange(g: Shift) -> bool:
 
 func campaign_playthrough() -> bool:
 	var game := Campaign.new()
-	check(Campaign.COUNT == 16 and not game.select(-1), "sixteen shifts")
+	check(Campaign.COUNT == 24 and not game.select(-1), "twenty-four shifts")
 	var last_total := 0
 	for index in Campaign.COUNT:
 		check(game.select(index) and not game.select(index + 1), "sequential access")
@@ -255,7 +256,8 @@ func campaign_playthrough() -> bool:
 			if not arrange(g):
 				printerr("Cannot arrange shift %d order %d" % [index + 1, i + 1])
 				return false
-			var counts := [0, 0, 0]
+			var counts := g.order().duplicate()
+			counts.fill(0)
 			for slot in g.selected:
 				counts[g.item_at(slot)] += 1
 			check(counts == g.order(), "highlight exact demand")
@@ -270,7 +272,7 @@ func campaign_playthrough() -> bool:
 				"no leftovers")
 	check(game.select(0), "replay")
 	game.active.reset()
-	check(game.cleared == 16 and game.select(15) and game.active.finished(), "keep unlocks")
+	check(game.cleared == 24 and game.select(23) and game.active.finished(), "keep unlocks")
 	return true
 
 
@@ -439,7 +441,7 @@ func old_save() -> bool:
 	check(copy.restore(JSON.parse_string(JSON.stringify(old))), "migrate from 0.2.0")
 	check(copy.active.completed == 1 and copy.active.reserve == B and copy.active.cursor == 2,
 			"progress after migration")
-	check(copy.snapshot().version == 3, "write new save format")
+	check(copy.snapshot().version == 4, "write new save format")
 	return true
 
 
@@ -740,7 +742,116 @@ func puzzle_controls() -> bool:
 			touch(v, v.puzzle_center(slot), true)
 			touch(v, v.puzzle_center(slot), false)
 	check(v.puzzle.solved() and v.campaign.economy.coins == 30, "tap solution")
+	check(v.campaign.medal_ready(3), "solving puzzle earns permanent achievement")
 	tap(v, v.BACK)
 	check(not v.choosing and v.shift.moves == 0 and v.shift.hints == 0, "independent of campaign")
 	v.free()
+	return true
+
+
+func depot_rewards() -> bool:
+	var game := Campaign.new()
+	var home := game.depot
+	var wallet := game.economy
+	check(not home.decorate(0, wallet) and not home.decorate(-1, wallet), "reject unavailable decorations")
+	check(game.claim_medal(0) == 0 and not game.medal_ready(10), "no unearned medal")
+	for i in 5:
+		if not arrange(game.active) or not game.send():
+			return false
+	check(game.rank() == 1 and wallet.coins == 45, "first level bonus starts next order")
+	check(game.claim_medal(0) == 15 and game.claim_medal(0) == 0, "claim achievement once")
+	check(game.claim_medal(1) == 20 and game.claim_medal(2) == 30, "clear and three stars")
+	check(game.select(1) and arrange(game.active) and game.send() and game.last_gain == 6, "bonus paid")
+	check(home.decorate(0, wallet) and wallet.coins == 91 and game.medal_ready(4), "buy lights")
+	check(home.decorate(0, wallet) and not home.enabled[0] and home.decorate(0, wallet)
+			and wallet.coins == 91, "free unmount and remount")
+	var restored := Campaign.new()
+	check(restored.restore(JSON.parse_string(JSON.stringify(game.snapshot())))
+			and restored.snapshot() == game.snapshot() and restored.claim_medal(0) == 0, "persist decor and medals")
+	var bad := game.snapshot()
+	bad.depot.enabled[1] = true
+	check(not restored.restore(bad) and restored.snapshot() == game.snapshot(), "reject unowned decor")
+	bad = game.snapshot()
+	bad.depot.claimed[1] = 1
+	check(not restored.restore(bad), "reject malformed achievement")
+	for i in 25:
+		var expected := int(i >= 1) + int(i >= 4) + int(i >= 10) + int(i >= 18)
+		check(Campaign.Depot.rank_for(i) == expected, "rank threshold")
+	return true
+
+
+func depot_controls() -> bool:
+	var v := Main.instantiate()
+	v.save_path = ""
+	root.add_child(v)
+	tap(v, v.MENU)
+	tap(v, v.LAST)
+	tap(v, v.row_rect(16))
+	check(v.page == 2 and v.choosing and v.campaign.current == 0, "locked last page")
+	tap(v, v.tab_rect(v.Tab.DEPOT))
+	tap(v, v.section_rect(v.Section.STYLE))
+	v.campaign.economy.coins = 275
+	for i in 4:
+		var at: Vector2 = v.decor_rect(i).get_center() + Vector2(192, 0)
+		for down in [true, false]:
+			touch(v, at, down)
+	check(v.campaign.depot.enabled.count(true) == 4 and v.campaign.economy.coins == 0, "buy each decor")
+	tap(v, v.section_rect(v.Section.MEDALS))
+	tap(v, v.medal_rect(4))
+	tap(v, v.medal_rect(4))
+	check(v.campaign.economy.coins == 15 and v.campaign.depot.claimed[4], "claim designer")
+	tap(v, v.medal_page_rect(1))
+	tap(v, v.medal_rect(9))
+	check(v.medal_page == 1 and v.campaign.economy.coins == 15, "other medals still locked")
+	v.free()
+	return true
+
+
+func depot_migration() -> bool:
+	var old := Campaign.new()
+	for i in 16:
+		if not old.select(i):
+			return false
+		for j in 5:
+			if not arrange(old.active) or not old.send():
+				return false
+	if not solve_daily(old.economy) or not old.buy(0):
+		return false
+	var data := old.snapshot()
+	data.version = 3
+	data.erase("depot")
+	data.best.resize(16)
+	data.shifts.resize(16)
+	var next := Campaign.new()
+	check(next.restore(JSON.parse_string(JSON.stringify(data))), "migrate completed 0.5 campaign")
+	check(next.rank() == 3 and next.select(16) and not next.select(17), "start new chapter")
+	check(next.economy.snapshot() == old.economy.snapshot() and next.medal_ready(3), "puzzle, balance, upgrades")
+	check(next.claim_medal(5) == 30 and next.claim_medal(7) == 0, "past accomplishments only")
+	check(next.restore(next.snapshot()) and next.claim_medal(5) == 0, "migration idempotent")
+	return true
+
+
+func cargo_types() -> bool:
+	for i in range(16, 24):
+		var g := Shift.new(i)
+		var count := 4 + int(i >= 18) + int(i >= 20)
+		for n in 5:
+			if g.order().size() != count or g.order().min() < 1:
+				return false
+			if not arrange(g):
+				return false
+			var route := g.footprint()
+			check(Shift.find_group(g.board, g.order()).size() == route.size(), "connected six-type order")
+			var item: int = g.selected.back()
+			if not g.move(item, HOLD) or g.send():
+				return false
+			var state := {"board": g.board, "completed": g.completed, "reserve": g.reserve,
+					"cursor": g.cursor, "scanned": g.scanned}
+			var copy := Shift.new(i)
+			check(Campaign._read_shift(copy, state) and copy.move(HOLD, item) and copy.send(), "restore held stock")
+			check(g.undo() and g.send(), "undo and deliver new stock")
+	var wallet := Campaign.Economy.new()
+	wallet.refresh(20001)
+	wallet.deliver([1, 1, 1, 2, 2, 3], false, false)
+	check(wallet.progress[2] == 10, "new products count toward daily boxes")
 	return true

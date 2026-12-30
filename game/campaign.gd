@@ -2,10 +2,12 @@ extends RefCounted
 
 const Shift := preload("res://game/shift.gd")
 const Economy := preload("res://game/economy.gd")
-const VERSION := 3
+const Depot := preload("res://game/depot.gd")
+const VERSION := 4
 const OLD_COUNT := 6
 const COUNT := len(Shift.LEVELS)
 
+var depot := Depot.new()
 var economy := Economy.new()
 var last_gain := 0
 var best: Array[int] = []
@@ -39,11 +41,52 @@ func send() -> bool:
 		return false
 	economy.refresh(Economy.today())
 	last_gain = economy.deliver(goods, active.finished(), current == cleared)
+	economy.coins += rank()
+	last_gain += rank()
 	if active.finished():
 		cleared = maxi(cleared, current + 1)
 		best[current] = maxi(best[current], active.stars())
 		_apply_upgrades()
 	return true
+
+
+func rank() -> int:
+	return Depot.rank_for(cleared)
+
+
+func puzzle_move(a: int, b: int) -> int:
+	var gain := economy.puzzle_move(a, b)
+	if gain >= 0 and economy.puzzle.solved():
+		depot.solved_puzzle = true
+	return gain
+
+
+func medal_progress(index: int) -> int:
+	match index:
+		0: return int(cleared > 0 or shifts[0].completed > 0)
+		2: return int(best.has(3))
+		3: return int(depot.solved_puzzle)
+		4: return int(depot.owned.has(true))
+		6:
+			var total := 0
+			for record in best:
+				total += record
+			return total
+		_: return cleared
+
+
+func medal_ready(index: int) -> bool:
+	return index >= 0 and index < Depot.MEDALS.size() and not depot.claimed[index] \
+			and medal_progress(index) >= Depot.MEDALS[index][2]
+
+
+func claim_medal(index: int) -> int:
+	if not medal_ready(index):
+		return 0
+	depot.claimed[index] = true
+	var amount: int = Depot.MEDALS[index][3]
+	economy.coins += amount
+	return amount
 
 
 func buy(index: int) -> bool:
@@ -71,7 +114,7 @@ func snapshot() -> Dictionary:
 		var g := shifts[i]
 		states.append({"scanned": g.scanned, "moves": g.moves, "hints": g.hints, "completed": g.completed, "cursor": g.cursor,
 				"reserve": g.reserve, "board": g.board.duplicate()})
-	return {"version": VERSION, "economy": economy.snapshot(), "gold_theme": gold_theme, "best": best.duplicate(), "current": current, "cleared": cleared, "shifts": states}
+	return {"version": VERSION, "depot": depot.snapshot(), "economy": economy.snapshot(), "gold_theme": gold_theme, "best": best.duplicate(), "current": current, "cleared": cleared, "shifts": states}
 
 
 # JSON numbers arrive as floats. Validate before converting or indexing.
@@ -85,7 +128,8 @@ static func _read_shift(g: Shift, data: Variant) -> bool:
 		return false
 	if not _integer(data.get("moves", 0), 0, 1000000000) or not _integer(data.get("hints", 0), 0, 1000000000):
 		return false
-	if (data.board.size() != Shift.SIZE or not _integer(data.get("reserve"), -1, 2)
+	var types: int = g.layout.orders[0].size()
+	if (data.board.size() != Shift.SIZE or not _integer(data.get("reserve"), -1, types - 1)
 			or not _integer(data.get("completed"), 0, g.layout.orders.size())
 			or not _integer(data.get("cursor"), 0, g.layout.queue.size())):
 		return false
@@ -94,7 +138,9 @@ static func _read_shift(g: Shift, data: Variant) -> bool:
 	if data.get("scanned", false) and (not g.layout.has("scanner") or data.completed == 5):
 		return false
 	# Account for every item, including goods held in reserve.
-	var stock := [0, 0, 0]
+	var stock := []
+	stock.resize(types)
+	stock.fill(0)
 	for item in g.layout.start.values():
 		stock[item] += 1
 	for i in int(data.cursor):
@@ -105,7 +151,7 @@ static func _read_shift(g: Shift, data: Variant) -> bool:
 	var occupied := 0
 	for slot in Shift.SIZE:
 		var item = data.board[slot]
-		if not _integer(item, -1, 2):
+		if not _integer(item, -1, types - 1):
 			return false
 		if item != Shift.EMPTY:
 			if slot in g.layout.blocked:
@@ -114,7 +160,7 @@ static func _read_shift(g: Shift, data: Variant) -> bool:
 			stock[int(item)] -= 1
 	if data.reserve != Shift.EMPTY:
 		stock[int(data.reserve)] -= 1
-	if stock != [0, 0, 0]:
+	if stock.count(0) != types:
 		return false
 	if occupied + g.layout.blocked.size() >= Shift.SIZE and data.reserve != Shift.EMPTY:
 		return false
@@ -125,11 +171,17 @@ static func _read_shift(g: Shift, data: Variant) -> bool:
 func restore(data: Variant) -> bool:
 	if not data is Dictionary or not _integer(data.get("version"), 1, VERSION):
 		return false
-	var old := int(data.version) < VERSION
-	var saved_count := OLD_COUNT if old else COUNT
+	var old := int(data.version) < 3
+	var saved_count := OLD_COUNT if old else (16 if data.version == 3 else COUNT)
 	var wallet := Economy.new()
 	if not old and not wallet.restore(data.get("economy")):
 		return false
+	var building := Depot.new()
+	if data.version == VERSION:
+		if not building.restore(data.get("depot")):
+			return false
+	else:
+		building.solved_puzzle = wallet.puzzle.streak > 0
 	wallet.refresh(Economy.today())
 	if not _integer(data.get("cleared"), 0, saved_count) or not data.get("shifts") is Array:
 		return false
@@ -159,6 +211,7 @@ func restore(data: Variant) -> bool:
 			var delivered := 5 if i < data.cleared else loaded[i].completed
 			wallet.coins += delivered * Economy.ORDER_PAY
 		wallet.coins += int(data.cleared) * Economy.FIRST_PAY
+	depot = building
 	economy = wallet
 	best = records
 	shifts = loaded

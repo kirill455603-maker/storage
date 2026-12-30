@@ -6,8 +6,8 @@ const PAPER := Color("#fff4d9")
 const MUTED := Color("#aac5ce")
 const MINT := Color("#66f2bd")
 const GOLD := Color("#ffcd68")
-const PAINT := [Color("#ff8969"), Color("#61ccf7"), Color("#ffd45e")]
-const PIGMENT := [Color("#be4b42"), Color("#247aa5"), Color("#c38324")]
+const PAINT := [Color("#ff8969"), Color("#61ccf7"), Color("#ffd45e"), Color("#b799ff"), Color("#76dc92"), Color("#ff90bf")]
+const PIGMENT := [Color("#be4b42"), Color("#247aa5"), Color("#c38324"), Color("#7648b2"), Color("#238554"), Color("#bf497c")]
 
 var bold := FontVariation.new()
 
@@ -75,6 +75,30 @@ func symbol(kind: int, at: Vector2, factor := 1.0) -> void:
 				draw_polyline(page, INK, 4, true)
 				for y in [-9, 0, 9]:
 					draw_line(Vector2(8 * side, y), Vector2(25 * side, y - 3), INK, 3, true)
+		3: # Headphones
+			draw_arc(Vector2.ZERO, 25, PI, TAU, 26, INK, 12, true)
+			draw_arc(Vector2.ZERO, 25, PI, TAU, 26, Color.WHITE, 5, true)
+			for side in [-1, 1]:
+				panel(Rect2(side * 23 - 10, -5, 20, 32), Color.WHITE, 8, INK, 4)
+				panel(Rect2(side * 23 - 3, 5, 6, 12), PAINT[3], 3)
+		4: # Flowers in a pot
+			draw_line(Vector2(0, -6), Vector2(0, 16), INK, 6)
+			for side in [-1, 1]:
+				draw_line(Vector2(0, 11), Vector2(side * 23, 0), INK, 9, true)
+			for i in 5:
+				var petal := Vector2(0, -12) + Vector2.UP.rotated(TAU * i / 5) * 13
+				draw_circle(petal, 11, INK)
+				draw_circle(petal, 8, Color.WHITE)
+			draw_circle(Vector2(0, -12), 10, INK)
+			draw_circle(Vector2(0, -12), 6, GOLD)
+			panel(Rect2(-16, 10, 32, 21), Color.WHITE, 5, INK, 4)
+		5: # Wrapped gift
+			for side in [-1, 1]:
+				draw_circle(Vector2(side * 11, -18), 13, INK)
+				draw_circle(Vector2(side * 11, -18), 9, Color.WHITE)
+			panel(Rect2(-25, -5, 50, 33), Color.WHITE, 5, INK, 4)
+			panel(Rect2(-30, -14, 60, 14), Color.WHITE, 4, INK, 4)
+			panel(Rect2(-6, -13, 12, 40), GOLD, 2, INK, 3)
 	draw_set_transform(origin())
 
 
@@ -151,7 +175,7 @@ func background(gold_theme: bool) -> void:
 			draw_circle(Vector2(x, y), 3, Color(1, 1, 1, 0.12))
 
 
-func dispatch_effect(cargo: Array, t: float) -> void:
+func dispatch_effect(cargo: Array, t: float, paint := MINT) -> void:
 	# Boxes lift off in sequence, converge at the truck, then leave the dock.
 	var stop := Vector2(360 + 500 * pow(maxf(0, (t - 0.62) / 0.38), 2), 636)
 	for i in cargo.size():
@@ -170,7 +194,7 @@ func dispatch_effect(cargo: Array, t: float) -> void:
 			var p := stop + Vector2(-60, i * 13 - 15)
 			draw_line(p, p - Vector2(40 + i * 9, 0), MINT, 5, true)
 		panel(Rect2(stop - Vector2(56, 42), Vector2(112, 84)), INK, 25, MINT, 3)
-		truck(stop, MINT, INK)
+		truck(stop, paint, INK)
 
 
 func confetti(t: float) -> void:

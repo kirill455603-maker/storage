@@ -1,6 +1,6 @@
 extends RefCounted
 
-enum Item { SHOES, CUP, BOOK }
+enum Item { SHOES, CUP, BOOK, TECH, FLOWERS, GIFTS }
 
 const WIDTH := 5
 const HEIGHT := 4
@@ -12,6 +12,9 @@ const EMPTY := -1
 const S := Item.SHOES
 const C := Item.CUP
 const B := Item.BOOK
+const T := Item.TECH
+const F := Item.FLOWERS
+const G := Item.GIFTS
 
 # Quantities use Item order. Each queue also contains stock for later orders.
 const LEVELS := [
@@ -115,6 +118,54 @@ const LEVELS := [
 		"start": {15: B, 2: C, 16: C, 14: B, 11: S, 3: C, 8: B, 13: C},
 		"queue": [B, B, B, B, S, S, C, C, S, S, C, B, C, B, C, C, S, S, S, B, S, B, B, B, B, B, S, C, B, S, C, S, B, C],
 	},
+	{
+		"title": "Электроника", "blocked": [0, 4, 5, 16], "mode": "zone",
+		"orders": [[2, 1, 3, 2], [2, 2, 3, 1], [3, 3, 1, 2], [3, 2, 2, 2], [2, 3, 3, 1]],
+		"start": {1: B, 19: S, 17: T, 18: S, 10: B, 3: T, 15: C, 12: B, 7: B},
+		"queue": [C, S, B, C, T, S, C, S, B, T, S, S, C, C, C, T, T, B, C, T, B, S, S, S, B, B, S, B, C, T, S, C, C, B],
+	},
+	{
+		"title": "Громче", "blocked": [0, 2, 9, 14, 18], "mode": "sort",
+		"orders": [[3, 1, 3, 1], [2, 3, 3, 1], [1, 2, 3, 3], [3, 3, 2, 1], [3, 1, 2, 3]],
+		"start": {11: B, 8: T, 15: C, 10: B, 17: S, 5: B, 19: B, 13: C, 16: S},
+		"queue": [S, C, S, B, S, C, T, T, B, T, S, T, B, B, C, S, B, B, C, C, T, C, B, C, T, S, S, S, T, T, C, B, B, S, S],
+	},
+	{
+		"title": "Оранжерея", "blocked": [0, 2, 5, 15, 19], "mode": "zone",
+		"orders": [[1, 3, 3, 1, 1], [2, 1, 2, 2, 2], [3, 1, 2, 1, 2], [1, 1, 2, 2, 3], [1, 3, 1, 2, 2]],
+		"start": {8: C, 12: B, 9: T, 6: B, 3: C, 11: C, 18: F, 17: S, 16: S},
+		"queue": [S, B, B, T, F, C, B, S, B, T, F, C, B, T, F, S, B, F, F, S, F, T, C, S, T, T, C, B, F, T, F, B, S, C, F, C],
+	},
+	{
+		"title": "Букеты", "blocked": [4, 6, 9, 15, 19], "mode": "scan_zone", "scanner": 14,
+		"orders": [[2, 1, 2, 3, 1], [1, 1, 1, 3, 3], [2, 1, 2, 2, 2], [1, 3, 1, 1, 3], [1, 2, 2, 2, 3]],
+		"start": {18: F, 13: C, 10: T, 1: S, 2: T, 5: B, 16: B, 0: T, 11: T},
+		"queue": [T, S, S, B, C, T, F, B, S, F, F, T, F, B, C, S, F, F, T, F, C, T, C, C, B, T, C, F, S, B, F, F, C, S, B, F, T],
+	},
+	{
+		"title": "Сюрприз", "blocked": [1, 3, 5, 14, 17], "mode": "sort",
+		"orders": [[1, 1, 1, 2, 2, 2], [1, 2, 2, 1, 1, 2], [1, 2, 2, 1, 1, 2], [3, 2, 2, 1, 1, 1], [2, 2, 1, 2, 1, 2]],
+		"start": {9: S, 4: G, 6: C, 15: T, 7: T, 8: F, 19: F, 0: F, 2: B},
+		"queue": [B, G, T, B, G, S, G, B, C, C, C, T, B, G, F, C, B, S, G, S, F, C, B, S, G, T, B, S, S, C, F, S, C, G, T, C, T, G],
+	},
+	{
+		"title": "Ярмарка", "blocked": [0, 4, 9, 10, 17], "mode": "scan_zone", "scanner": 15,
+		"orders": [[3, 1, 1, 1, 2, 1], [2, 1, 1, 1, 2, 2], [2, 1, 3, 2, 1, 1], [1, 1, 3, 1, 1, 3], [2, 2, 2, 2, 1, 1]],
+		"start": {12: C, 13: S, 18: S, 19: F, 3: S, 15: T, 5: F, 14: G, 6: S},
+		"queue": [B, G, F, B, G, T, F, T, C, S, C, S, F, B, G, B, S, G, G, B, T, T, B, S, C, B, G, G, B, B, F, C, T, B, S, C, S, F, T],
+	},
+	{
+		"title": "Карусель", "blocked": [0, 4, 8, 12, 19], "mode": "scan_sort", "scanner": 14,
+		"orders": [[1, 2, 1, 2, 1, 2], [3, 1, 1, 2, 2, 1], [2, 2, 2, 1, 1, 2], [1, 2, 1, 3, 1, 2], [1, 2, 2, 1, 1, 3]],
+		"start": {16: T, 1: C, 10: G, 18: F, 15: S, 13: C, 17: T, 6: G, 7: B},
+		"queue": [G, B, C, S, T, S, S, F, S, B, F, T, G, C, S, T, G, F, C, F, C, B, C, S, B, G, T, T, B, C, G, T, S, B, C, G, F, G, T, G],
+	},
+	{
+		"title": "Мегасклад", "blocked": [0, 4, 5, 9, 19], "mode": "scan_sort", "scanner": 15,
+		"orders": [[1, 2, 3, 1, 1, 2], [1, 2, 1, 1, 3, 2], [2, 1, 2, 1, 2, 2], [3, 2, 1, 2, 1, 1], [2, 1, 2, 3, 1, 1]],
+		"start": {14: B, 13: B, 12: C, 1: B, 2: C, 15: G, 10: F, 6: S, 8: C},
+		"queue": [F, T, G, F, T, C, B, S, G, T, C, G, F, F, G, B, S, F, B, G, C, S, G, S, T, F, C, S, B, B, G, T, S, B, S, T, S, T, C, T, F],
+	},
 ]
 
 # Successive prefixes of each route form a connected loading area.
@@ -131,6 +182,14 @@ const ROUTES := [
 	[17, 12, 7, 6, 8, 5, 9, 14, 13],
 	[0, 5, 6, 7, 8, 13, 18, 17, 16],
 	[2, 7, 12, 11, 13, 6, 8, 16, 18],
+	[1, 6, 11, 12, 13, 8, 7, 18, 17, 14],
+	[4, 3, 8, 13, 12, 7, 6, 11, 16, 15],
+	[10, 11, 6, 7, 12, 13, 8, 3, 14, 18],
+	[0, 1, 2, 7, 12, 17, 16, 11, 13, 8],
+	[9, 8, 7, 6, 11, 12, 13, 18, 16, 10],
+	[16, 11, 12, 7, 8, 3, 2, 6, 13, 14],
+	[2, 7, 6, 5, 10, 11, 16, 17, 18, 13],
+	[12, 11, 6, 1, 2, 3, 8, 13, 17, 16],
 ]
 
 var moves := 0
@@ -273,7 +332,7 @@ func dock_item() -> int:
 	if level < 4 or finished():
 		return EMPTY
 	var index := completed
-	for kind in 3:
+	for kind in order().size():
 		if index < order()[kind]:
 			return kind
 		index -= order()[kind]
@@ -314,7 +373,10 @@ func footprint() -> Array:
 	if finished():
 		return []
 	var need := order()
-	return ROUTES[level].slice(0, need[0] + need[1] + need[2])
+	var count := 0
+	for quantity in need:
+		count += quantity
+	return ROUTES[level].slice(0, count)
 
 
 func required_at(slot: int) -> int:
@@ -325,7 +387,7 @@ func required_at(slot: int) -> int:
 	var index: int = footprint().find(slot)
 	if index < 0:
 		return EMPTY
-	for kind in 3:
+	for kind in order().size():
 		if index < order()[kind]:
 			return kind
 		index -= order()[kind]
@@ -339,7 +401,8 @@ func _matching(cells: Array[int]) -> Array[int]:
 		return []
 	if stencil():
 		var tiles: Array[int] = []
-		var counts := [0, 0, 0]
+		var counts := order().duplicate()
+		counts.fill(0)
 		for slot in footprint():
 			var item := cells[slot]
 			if item == EMPTY or (sorting() and item != required_at(slot)):
@@ -387,7 +450,7 @@ func suggest() -> Array[int]:
 	if level == 0 and completed == 1:
 		route = [12, 13, 14]
 	var fixed := []
-	for kind in 3:
+	for kind in order().size():
 		for n in order()[kind]:
 			var dest: int = route[fixed.size()]
 			if board[dest] == kind:

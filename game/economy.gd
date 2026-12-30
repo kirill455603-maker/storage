@@ -53,7 +53,9 @@ func goal(i: int) -> int:
 func deliver(order: Array, finished: bool, first: bool) -> int:
 	var gain := ORDER_PAY + (FIRST_PAY if first and finished else 0)
 	coins += gain
-	var boxes: int = order[0] + order[1] + order[2]
+	var boxes := 0
+	for count in order:
+		boxes += count
 	var delta := [1, order[day % 3], int(finished) if day % 2 == 0 else boxes]
 	for i in 3:
 		progress[i] = mini(goal(i), progress[i] + delta[i])
