@@ -31,6 +31,8 @@ const LESSON := [
 ]
 var sound := preload("res://game/sound.gd").new()
 var audio_started := false
+var mixing := false
+const MIX := Rect2(429,151,233,73)
 var step := 0
 var congratulating := false
 var new_record_gift := false
@@ -88,7 +90,8 @@ func _ready() -> void:
 	print_debug("Warehouse depot: level=%d lights=%d medal=%d" % [
 			campaign.rank() + 1, int(campaign.depot.enabled[0]), int(campaign.depot.claimed[0])])
 	add_child(sound)
-	sound.configure(false, campaign.sounds)
+	sound.levels = campaign.levels
+	sound.configure(false, false)
 	print_debug("Warehouse sound: music=%d effects=%d" % [int(campaign.music), int(campaign.sounds)])
 	set_process(false)
 	if _first_order():
@@ -194,6 +197,9 @@ func _animate_space() -> void:
 	if idle >= 11 and idle < 11.15 and not album and not choosing and not helping:
 		react(7, "Эта коробка подозрительно шуршит…")
 	world_time = now
+	if audio_started:
+		var tune := 1 if home or album or diary else 2 if playing or _in_race() else 4 if shift.finished() else 3 if shift.level >= 30 and shift.level < 40 else 0
+		sound.transition(tune)
 	ambient.wait_time = 0.45 if idle > 22 else 0.08
 	if source != NONE:
 		tilt *= 0.48
@@ -308,6 +314,16 @@ func _action_at(pos: Vector2) -> int:
 				return Action.THEME + i
 		return NONE
 	if helping:
+		if mixing:
+			if BACK.has_point(pos) or GUIDE.has_point(pos):
+				return 600
+			for i in 3:
+				for k in 6:
+					if volume_button(i,k).has_point(pos):
+						return 610+i*6+k
+			return NONE
+		if MIX.has_point(pos):
+			return 600
 		if MUSIC.has_point(pos):
 			return Action.MUSIC
 		if SOUNDS.has_point(pos):
@@ -432,6 +448,17 @@ func _activate(action: int) -> void:
 		pair_hint.clear()
 	if action != Action.HINT:
 		advice.clear()
+	if action == 600:
+		mixing = not mixing
+		sound.play("tap")
+		return
+	if action >= 610:
+		var channel := floori((action-610)/6.0)
+		campaign.levels[channel] = (action-610)%6*20
+		sound.configure(campaign.music,campaign.sounds)
+		sound.play("meow" if channel==2 else "tap")
+		_save()
+		return
 	if action >= 500:
 		var j := campaign.journal
 		match action:
@@ -522,6 +549,7 @@ func _activate(action: int) -> void:
 			campaign.ink = action - Action.INK_PICK
 			_save()
 		petting = true
+		sound.play("purr")
 		sound.play("meow")
 		_effect(0.82)
 		return
@@ -673,8 +701,14 @@ func _activate(action: int) -> void:
 			var old_chain := shift.best_chain
 			var first_clear := campaign.cleared == campaign.current
 			if campaign.send():
+				if shift.finished():
+					sound.play("horn")
+					if shift.level+1 in Depot.MILESTONES:
+						sound.play("build")
 				new_record_gift = shift.chain()==5 and old_chain<5
 				new_card = ""
+				if new_record_gift:
+					sound.play("rare")
 				if shift.finished() and first_clear:
 					for k in 9:
 						if shift.level == k*10:
@@ -846,7 +880,7 @@ func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 			source = slot
 			finger = pos
 			tilt = 0
-			sound.play("lift")
+			sound.play("tape" if shift.item_at(slot) in [Shift.Item.GIFTS,Shift.Item.BOOK] else "lift")
 		pointer = id
 		_drag(pos)
 	elif pointer == id and (not down or canceled):
@@ -1555,9 +1589,23 @@ func _results() -> void:
 		label_at(note, 0, 1184, 26, PAPER, 720)
 
 
+func volume_button(row: int, step_index: int) -> Rect2:
+	return Rect2(50+step_index*104,339+234*row,99,102)
+
+
 func _guide() -> void:
+	if mixing:
+		label_at("Громкость",0,208,42,PAPER,720)
+		for i in 3:
+			label_at(["Музыка","Склад и эффекты","Скотч"][i],0,306+234*i,32,PAPER,720)
+			for k in 6:
+				hub_label(volume_button(i,k),str(k*20)+"%",campaign.levels[i]==k*20)
+		label_at("Общий выключатель звуков действует и на Скотча",0,1005,24,MUTED,720)
+		_button(BACK,"Назад",true)
+		return
 	panel(Rect2(36, 140, 648, 708), PAPER, 28)
-	label_at("Как играть", 0, 195, 37, INK, 720)
+	label_at("Как играть", 51, 195, 37, INK, 348)
+	hub_label(MIX,"Громкость",true)
 	var lines := [
 		["Сборка", "Соедините коробки сторонами.", "Рамки и их значки входят в заказ."],
 		["Ходы", "Лишнюю коробку перенесите в запас.", "«Назад» отменяет ход до отправки."],

@@ -1,9 +1,15 @@
 extends Node
 
 const TRACK := preload("res://game/morning.ogg")
+const TRACKS := [TRACK,preload("res://game/loft.ogg"),preload("res://game/rush.ogg"),preload("res://game/dusk.ogg"),preload("res://game/parade.ogg")]
 const RATE := 22050
 # Each partial has a delay, initial frequency, final frequency, duration and level.
 const CUES := {
+	"purr": [[0,33,32,1.1,0.30],[0,66,69,1.2,0.23],[0,99,94,1.2,0.13]],
+	"horn": [[0,311,310,0.23,0.18],[0,392,390,0.22,0.16],[0.2,310,314,0.29,0.15]],
+	"build": [[0,180,60,0.14,0.25],[0.21,200,64,0.13,0.28],[0.39,244,88,0.2,0.31]],
+	"tape": [[0,1440,350,0.19,0.06],[0.04,740,260,0.22,0.09]],
+	"rare": [[0,784,784,0.44,0.17],[0.12,1175,1175,0.52,0.14],[0.21,1568,1568,0.81,0.11]],
 	"meow": [[0, 426, 758, 0.17, 0.17], [0.09, 633, 296, 0.39, 0.22],
 			[0.09, 1266, 592, 0.27, 0.07]],
 	"tap": [[0, 545, 735, 0.065, 0.23]],
@@ -19,6 +25,11 @@ const CUES := {
 }
 static var clips := {}
 var music := AudioStreamPlayer.new()
+var other := AudioStreamPlayer.new()
+var belt := AudioStreamPlayer.new()
+var levels := [80,80,80]
+var scene := 0
+var fade: Tween
 var voices: Array[AudioStreamPlayer] = []
 var enabled := true
 var suspended := false
@@ -54,6 +65,9 @@ func _ready() -> void:
 	music.stream = TRACK
 	music.volume_db = -12
 	add_child(music)
+	add_child(other)
+	add_child(belt)
+	belt.stream = preload("res://game/conveyor.ogg")
 	for i in 4:
 		var player := AudioStreamPlayer.new()
 		player.volume_db = -6
@@ -62,10 +76,28 @@ func _ready() -> void:
 	if clips.is_empty():
 		for key in CUES:
 			clips[key] = synth(CUES[key])
+		var noise := RandomNumberGenerator.new()
+		noise.seed = 827
+		for key in ["lift","drop","tape"]:
+			var data: PackedByteArray = clips[key].data
+			for i in range(0,data.size(),2):
+				var gain := 1.0-float(i)/data.size()
+				var value := data.decode_s16(i)+int(noise.randf_range(-2200,2200)*gain)
+				data.encode_s16(i,clampi(value,-32768,32767))
+			clips[key].data = data
 
 
 func configure(track: bool, effects: bool) -> void:
 	enabled = effects
+	if fade and fade.is_valid():
+		fade.kill()
+	other.stop()
+	music.volume_db = volume(0)-10
+	belt.volume_db = volume(1)-29
+	if effects and not belt.playing:
+		belt.play()
+	elif not effects:
+		belt.stop()
 	if track and not music.playing:
 		music.play()
 	elif not track:
@@ -81,6 +113,9 @@ func play(key: String) -> void:
 		return
 	var player := voices[voice]
 	voice = (voice + 1) % voices.size()
+	var cat := key in ["meow","purr"]
+	player.volume_db = volume(2 if cat else 1)-6
+	player.pitch_scale = [0.87,1.0,1.16][randi()%3] if key=="meow" else 1.0
 	player.stream = clips[key]
 	player.play()
 
@@ -88,6 +123,8 @@ func play(key: String) -> void:
 func pause_audio(paused: bool) -> void:
 	suspended = paused
 	music.stream_paused = paused
+	other.stream_paused = paused
+	belt.stream_paused = paused
 	if paused:
 		for player in voices:
 			player.stop()
@@ -96,6 +133,31 @@ func pause_audio(paused: bool) -> void:
 func _exit_tree() -> void:
 	music.stop()
 	music.stream = null
+	other.stop()
+	belt.stop()
 	for player in voices:
 		player.stop()
 		player.stream = null
+
+
+func volume(channel: int) -> float:
+	return linear_to_db(maxf(0.00001,levels[channel]/100.0))
+
+
+func transition(index: int) -> void:
+	if index == scene or not music.playing or suspended:
+		return
+	scene = index
+	if fade and fade.is_valid():
+		fade.kill()
+	other.stop()
+	var previous := music
+	music = other
+	other = previous
+	music.stream = TRACKS[index]
+	music.volume_db = -55
+	music.play()
+	fade = create_tween().set_parallel()
+	fade.tween_property(music,"volume_db",volume(0)-10,0.85)
+	fade.tween_property(other,"volume_db",-65,0.9)
+	fade.chain().tween_callback(other.stop)

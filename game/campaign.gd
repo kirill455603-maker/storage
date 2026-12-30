@@ -31,6 +31,7 @@ var depot := Depot.new()
 var music := true
 var sounds := true
 var haptics := true
+var levels := [80,80,80]
 var trained := false
 var economy := Economy.new()
 var last_gain := 0
@@ -188,7 +189,7 @@ func snapshot() -> Dictionary:
 				"best_chain": g.best_chain, "swap_used": g.swap_used,
 				"sealed": g.sealed, "scanned": g.scanned, "moves": g.moves, "hints": g.hints, "completed": g.completed, "cursor": g.cursor,
 				"reserve": g.reserve, "board": g.board.duplicate()})
-	return {"journal": journal.snapshot(), "helped": helped.duplicate(), "haptics": haptics, "ink": ink, "version": VERSION, "theme": theme, "music": music, "sounds": sounds, "trained": trained,
+	return {"levels":levels.duplicate(),"journal": journal.snapshot(), "helped": helped.duplicate(), "haptics": haptics, "ink": ink, "version": VERSION, "theme": theme, "music": music, "sounds": sounds, "trained": trained,
 			 "depot": depot.snapshot(), "economy": economy.snapshot(), "gold_theme": gold_theme, "best": best.duplicate(), "fewest": fewest.duplicate(), "current": current, "cleared": cleared, "shifts": states}
 
 
@@ -360,6 +361,13 @@ func restore(data: Variant) -> bool:
 		if not _integer(win,2,mini(data.cleared,COUNT-1)) or int(win) in checked:
 			return false
 		checked.append(int(win))
+	var mix = data.get("levels",[80,80,80])
+	if not mix is Array or mix.size()!=3:
+		return false
+	for volume in mix:
+		if not _integer(volume,0,100):
+			return false
+	levels = [int(mix[0]),int(mix[1]),int(mix[2])]
 	journal = diary
 	helped = checked
 	ink = int(chosen)

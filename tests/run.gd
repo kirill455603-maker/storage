@@ -29,7 +29,7 @@ func _run() -> void:
 		depot_rewards, depot_controls, depot_migration, cargo_types,
 		new_mechanics, new_pages, training, audio_controls, warehouse_upgrade,
 		delivery_maps, weekly_rewards, route_saves, route_controls, move_records,
-		express_rules, express_saves, express_controls, scotch_trails, scotch_album, cat_and_drag, home_shop, mischief_test, journal_test, celebration_test,
+		express_rules, express_saves, express_controls, scotch_trails, scotch_album, cat_and_drag, home_shop, mischief_test, journal_test, celebration_test, mixer_test,
 	]
 	for test in cases:
 		var before := failures
@@ -1538,5 +1538,23 @@ func celebration_test() -> bool:
 		touch(v,Vector2(45,500),true)
 		touch(v,Vector2(45,500),false)
 		check(v.cargo.is_empty() and before == v.campaign.snapshot(),"skip keeps rewards")
+	v.free()
+	return true
+
+
+func mixer_test() -> bool:
+	var v = Main.instantiate()
+	v.save_path = ""
+	root.add_child(v)
+	tap(v,v.GUIDE)
+	tap(v,v.MIX)
+	for i in 3:
+		tap(v,v.volume_button(i,i))
+	check(v.campaign.levels==[0,20,40],"three independent channels")
+	var game := Campaign.new()
+	check(game.restore(v.campaign.snapshot()) and game.levels==v.campaign.levels,"levels saved")
+	for i in range(1,5):
+		v.sound.transition(i)
+		check(v.sound.music.stream.loop and v.sound.music.stream.get_length()>15 and v.sound.scene==i,"switch original loop")
 	v.free()
 	return true
