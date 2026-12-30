@@ -10,18 +10,36 @@ env:
 
 jobs:
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - code: 14
+            candidate: 629eedffdd3a8956947acb5664b0daf582917fbf
+            baseline: f37035faa04e578fbd71fef733829152ea20ceb7
+          - code: 15
+            candidate: 5b26b4b81a7c51ab690373079c7d4dab3dde11f0
+            baseline: 629eedffdd3a8956947acb5664b0daf582917fbf
+          - code: 16
+            candidate: 305befea157c5fcd479b1ebcd557c3d81fb5936d
+            baseline: 5b26b4b81a7c51ab690373079c7d4dab3dde11f0
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ matrix.candidate }}
           persist-credentials: false
+      - name: Keep the game running for the event test
+        run: |
+          sed -i '246{/force-stop/d;}' tests/android_smoke.sh
+          grep -B4 '# Solve two orders' tests/android_smoke.sh
 
-      - name: Check out the 0.15.0 baseline for the upgrade test
+      - name: Check out the previous baseline for the upgrade test
         if: github.event_name == 'push'
         uses: actions/checkout@v6
         with:
-          ref: 5b26b4b81a7c51ab690373079c7d4dab3dde11f0
+          ref: ${{ matrix.baseline }}
           path: .baseline
           persist-credentials: false
 
@@ -50,7 +68,7 @@ jobs:
         if: github.event_name == 'push'
         uses: actions/upload-artifact@v6
         with:
-          name: warehouse-preview
+          name: warehouse-preview-${{ matrix.code }}
           path: build/warehouse-preview.apk
           if-no-files-found: error
           retention-days: 7
@@ -63,6 +81,6 @@ jobs:
         if: always() && github.event_name == 'push'
         uses: actions/upload-artifact@v6
         with:
-          name: warehouse-screens
+          name: warehouse-screens-${{ matrix.code }}
           path: build/screens/*.png
           retention-days: 7

@@ -243,7 +243,6 @@ launch_game
 grep -Eq 'Scotch: prints=[1-6] ink=1' "$RUNNER_TEMP/start.log"
 grep -Fq 'Warehouse restored: shift=3 completed=0 cursor=0' "$RUNNER_TEMP/start.log"
 grep -Fq 'Warehouse stars: first=3 trained=1' "$RUNNER_TEMP/start.log"
-adb shell am force-stop "$pkg"
 
 # Solve two orders in shift 3, then follow the ribbon without touching cargo.
 wait_for_color 419 205 fff4d9
