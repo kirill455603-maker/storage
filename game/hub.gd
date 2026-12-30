@@ -1,4 +1,4 @@
-extends "res://game/depot_view.gd"
+extends "res://game/delivery_view.gd"
 
 const Campaign := preload("res://game/campaign.gd")
 const Economy := preload("res://game/economy.gd")
@@ -107,7 +107,10 @@ func _shift_list() -> void:
 		if unlocked:
 			for j in 3:
 				star(Vector2(x + 46 + j * 48, y + 104), 21, GOLD if j < campaign.best[i] else Color("#54798b"))
-			label_at("%d / 5" % g.completed, x + 200, y + 115, 28, MINT, 93)
+			if g.finished() and campaign.fewest[i] > 0:
+				label_at("%d х." % campaign.fewest[i], x + 172, y + 115, 25, MINT, 130)
+			else:
+				label_at("%d / 5" % g.completed, x + 200, y + 115, 28, MINT, 93)
 		else:
 			draw_arc(Vector2(x + 40, y + 98), 11, PI, TAU, 18, MUTED, 5, true)
 			panel(Rect2(x + 23, y + 96, 34, 24), MUTED, 5)
@@ -128,8 +131,12 @@ func page_rect(i: int) -> Rect2:
 
 func _daily() -> void:
 	var wallet := campaign.economy
-	label_at("Задания дня", 44, 282, 36, PAPER)
-	label_at("До полуночи", 476, 279, 26, MUTED, 0, false)
+	hub_label(TODAY, "Задания дня", not weekly)
+	hub_label(WEEK, "Кубок недели", weekly)
+	if weekly:
+		if course < 0:
+			cup_lobby(wallet)
+		return
 	for i in 3:
 		var rect := task_rect(i)
 		var y := rect.position.y

@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Delivery := preload("res://game/delivery.gd")
+
 enum Upgrade { HISTORY, FORECAST, ROUTING, MENTOR }
 
 const SHOP := [
@@ -13,6 +15,8 @@ const PAY := [15, 25, 40]
 const ORDER_PAY := 5
 const FIRST_PAY := 20
 
+var routes: Array[Delivery] = []
+var cups := 0
 var puzzle := preload("res://game/daily_puzzle.gd").new()
 var coins := 0
 var owned := [false, false, false, false]
@@ -26,9 +30,41 @@ static func today() -> int:
 	return floori(Time.get_unix_time_from_datetime_dict(Time.get_date_dict_from_system()) / 86400.0)
 
 
+static func week(date: int) -> int:
+	# The Unix epoch began on Thursday. Start the new week on Monday.
+	return floori((date + 3) / 7.0)
+
+
+func _start_week(date: int) -> void:
+	routes.clear()
+	for i in Delivery.MAPS.size():
+		routes.append(Delivery.new(i, week(date)))
+
+
+func victories() -> int:
+	var total := 0
+	for route in routes:
+		total += int(route.best > 0)
+	return total
+
+
+func drive(index: int, direction: int) -> int:
+	if index < 0 or index >= routes.size():
+		return -1
+	var first := routes[index].best == 0
+	var gain := routes[index].drive(direction)
+	if gain > 0:
+		coins += gain
+		if first and victories() == routes.size():
+			cups += 1
+	return gain
+
+
 func refresh(date: int) -> bool:
 	if date <= day:
 		return false
+	if routes.is_empty() or week(day) != week(date):
+		_start_week(date)
 	day = date
 	puzzle.begin(day)
 	progress.fill(0)
@@ -90,7 +126,10 @@ func puzzle_move(a: int, b: int) -> int:
 
 
 func snapshot() -> Dictionary:
-	return {"puzzle": puzzle.snapshot(), "coins": coins, "owned": owned.duplicate(), "day": day,
+	var records := []
+	for route in routes:
+		records.append(route.snapshot())
+	return {"routes": records, "cups": cups, "puzzle": puzzle.snapshot(), "coins": coins, "owned": owned.duplicate(), "day": day,
 			"progress": progress.duplicate(), "claimed": claimed.duplicate()}
 
 
@@ -116,6 +155,18 @@ func restore(data: Variant) -> bool:
 		return false
 	puzzle = loaded
 	day = int(data.day)
+	_start_week(day)
+	if not _valid_number(data.get("cups", 0), 1000000):
+		return false
+	cups = int(data.get("cups", 0))
+	if data.has("routes"):
+		if not data.routes is Array or data.routes.size() != routes.size():
+			return false
+		for i in routes.size():
+			if not routes[i].restore(data.routes[i]):
+				return false
+		if victories() == routes.size() and cups == 0:
+			return false
 	for i in 3:
 		if not _valid_number(data.progress[i], goal(i)):
 			return false

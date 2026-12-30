@@ -35,7 +35,8 @@ var dropped := -1
 var accepted := false
 enum Action { GUIDE, MENU, SEND, NEXT, AGAIN, HINT, UNDO, BONUS,
 	WALLET, MUSIC, SOUNDS, TRAIN, SKIP, PAIR_HINT, PAIR_RESET,
-	TAB = 20, CLAIM = 30, BUY = 40, SECTION = 50, DECOR = 60,
+	TODAY, WEEK, ROUTE_HINT, ROUTE_UNDO, ROUTE_RESET,
+	TAB = 20, RACE = 26, CLAIM = 30, BUY = 40, SECTION = 50, DECOR = 60,
 	MEDAL = 70, BOOK = 80, PAGE = 82, PICK = 90 }
 const NONE := -1
 const MOUSE := -2
@@ -53,6 +54,8 @@ var save_path := "user://warehouse.json"
 var save_failed := false
 var choosing := false
 var helping := false
+var driving := false
+var press_origin := Vector2.ZERO
 var held_box := NONE
 var pointer := NONE
 var source := NONE
@@ -84,6 +87,9 @@ func _ready() -> void:
 	clock.timeout.connect(_refresh_day)
 	add_child(clock)
 	clock.start()
+	print_debug("Warehouse cup: wins=%d cups=%d first=%d record=%d" % [
+			campaign.economy.victories(), campaign.economy.cups,
+			campaign.economy.routes[0].best, campaign.fewest[0]])
 	print_debug("Warehouse ready")
 
 
@@ -105,7 +111,14 @@ func _end_training() -> void:
 
 
 func _refresh_day() -> void:
+	var before := Economy.week(campaign.economy.day)
 	if campaign.economy.refresh(Economy.today()):
+		if before != Economy.week(campaign.economy.day):
+			course = NONE
+			tip = NONE
+			if choosing and tab == Tab.DAILY and weekly:
+				_clear_effect()
+				_cancel()
 		picked = NONE
 		pair_hint.clear()
 		if choosing and tab == Tab.PUZZLE:
@@ -127,6 +140,8 @@ func _effect(seconds: float, coins := 0) -> void:
 func _clear_effect() -> void:
 	effect_length = 0.0
 	cargo.clear()
+	departure = NONE
+	celebrating = false
 	swapping.clear()
 	landing = NONE
 	rotating = false
@@ -196,7 +211,7 @@ func _action_at(pos: Vector2) -> int:
 		return Action.MENU
 	if choosing:
 		if BACK.has_point(pos):
-			return Action.MENU
+			return Action.WEEK if _in_race() else Action.MENU
 		for i in Tab.size():
 			if tab_rect(i).has_point(pos):
 				return Action.TAB + i
@@ -228,6 +243,24 @@ func _action_at(pos: Vector2) -> int:
 					if medal_rect(i).has_point(pos) and campaign.medal_ready(i):
 						return Action.MEDAL + i
 		elif tab == Tab.DAILY:
+			if TODAY.has_point(pos):
+				return Action.TODAY
+			if WEEK.has_point(pos):
+				return Action.WEEK
+			if weekly:
+				if course == NONE:
+					for i in 3:
+						if route_card(i).has_point(pos):
+							return Action.RACE + i
+				else:
+					var route := campaign.economy.routes[course]
+					if NAV_TIP.has_point(pos) and not route.solved():
+						return Action.ROUTE_HINT
+					if NAV_UNDO.has_point(pos) and not route.solved() and not route.history.is_empty():
+						return Action.ROUTE_UNDO
+					if NAV_RESET.has_point(pos) and not route.history.is_empty():
+						return Action.ROUTE_RESET
+				return NONE
 			for i in 3:
 				if task_rect(i).has_point(pos) and campaign.economy.ready(i):
 					return Action.CLAIM + i
@@ -256,6 +289,8 @@ func _activate(action: int) -> void:
 	_clear_effect()
 	_refresh_day()
 	picked = NONE
+	if action != Action.ROUTE_HINT:
+		tip = NONE
 	if action != Action.PAIR_HINT:
 		pair_hint.clear()
 	if action != Action.HINT:
@@ -294,10 +329,32 @@ func _activate(action: int) -> void:
 			_effect(0.8, reward)
 			_save()
 		return
-	if action >= Action.TAB and action < Action.CLAIM:
+	if action >= Action.RACE and action < Action.CLAIM:
+		course = action - Action.RACE
+		return
+	if action >= Action.TAB and action < Action.RACE:
 		tab = (action - Action.TAB) as Tab
 		return
 	match action:
+		Action.TODAY, Action.WEEK:
+			weekly = action == Action.WEEK
+			course = NONE
+			return
+		Action.ROUTE_HINT, Action.ROUTE_UNDO, Action.ROUTE_RESET:
+			if course == NONE:
+				return
+			var route := campaign.economy.routes[course]
+			if action == Action.ROUTE_HINT:
+				var path := route.path_to_goal()
+				tip = int(path[0]) if not path.is_empty() and tip == NONE else NONE
+				return
+			if action == Action.ROUTE_RESET:
+				route.reset()
+			else:
+				var from := route.state
+				if route.undo():
+					departure = from
+					_effect(0.26)
 		Action.PAIR_HINT:
 			pair_hint = puzzle.suggest().duplicate() if pair_hint.is_empty() else []
 			return
@@ -420,13 +477,50 @@ func _play_pair(target: int) -> void:
 	_save()
 
 
+func _in_race() -> bool:
+	return choosing and not helping and tab == Tab.DAILY and weekly and course >= 0
+
+
+func _drive(pos: Vector2) -> void:
+	_refresh_day()
+	if not _in_race():
+		return
+	var route := campaign.economy.routes[course]
+	var delta := pos - press_origin
+	if delta.length() < 30:
+		delta = pos - waypoint(route.state)
+		if delta.length() < 50 or minf(absf(delta.x), absf(delta.y)) > 56:
+			return
+	var direction := 1 if delta.x > 0 else 3
+	if absf(delta.y) > absf(delta.x):
+		direction = 2 if delta.y > 0 else 0
+	var from := route.state
+	var reward := campaign.economy.drive(course, direction)
+	if reward < 0:
+		sound.play("return")
+		return
+	_clear_effect()
+	tip = NONE
+	departure = from
+	celebrating = route.solved()
+	if reward == 0:
+		sound.play("ready" if from < 25 and route.state >= 25 else "dispatch")
+	_effect(1.25 if celebrating else 0.30, reward)
+	_save()
+
+
 func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 	if down and not canceled and pointer == NONE:
 		if not audio_started:
 			audio_started = true
 			sound.configure(campaign.music, campaign.sounds)
 		pressed_action = _action_at(pos)
-		if pressed_action == NONE and choosing and tab == Tab.PUZZLE and not helping:
+		if pressed_action == NONE and _in_race():
+			if not YARD.has_point(pos) or campaign.economy.routes[course].solved():
+				return
+			driving = true
+			press_origin = pos
+		elif pressed_action == NONE and choosing and tab == Tab.PUZZLE and not helping:
 			if puzzle.solved():
 				return
 			held_box = puzzle_cell(pos)
@@ -451,6 +545,8 @@ func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 		if not canceled:
 			if pressed_action != NONE and _action_at(pos) == pressed_action:
 				_activate(pressed_action)
+			elif driving:
+				_drive(pos)
 			elif held_box != NONE:
 				_play_pair(puzzle_cell(pos))
 			elif source != NONE:
@@ -478,6 +574,7 @@ func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 
 func _cancel() -> void:
 	pointer = NONE
+	driving = false
 	held_box = NONE
 	source = NONE
 	pressed_action = NONE
@@ -496,6 +593,14 @@ func _draw() -> void:
 		return
 	if choosing:
 		draw_hub()
+		if _in_race():
+			var route := campaign.economy.routes[course]
+			drive_board(route, effect_time)
+			_button(NAV_TIP, "Подсказка" if tip < 0 else "Скрыть", not route.solved())
+			_button(NAV_UNDO, "Назад", not route.solved() and not route.history.is_empty())
+			_button(NAV_RESET, "Заново", not route.history.is_empty())
+			if celebrating:
+				confetti(effect_time / effect_length)
 		if tab == Tab.PUZZLE:
 			var dragged := held_box if held_box != NONE and finger.distance_to(puzzle_center(held_box)) > 54 else NONE
 			puzzle_boxes(minf(effect_time / 0.26, 1.0), dragged, finger)
@@ -503,7 +608,7 @@ func _draw() -> void:
 			_button(PUZZLE_RESET, "Заново", puzzle.moves > 0)
 			if puzzle.solved() and not swapping.is_empty():
 				confetti(effect_time / effect_length)
-		_button(BACK, "Вернуться", true)
+		_button(BACK, "К рейсам" if _in_race() else "Вернуться", true)
 		_overlay()
 		return
 	if shift.finished():
@@ -812,7 +917,7 @@ func _docks() -> void:
 
 func _button(rect: Rect2, caption: String, enabled: bool) -> void:
 	var face := MINT if enabled else Color("#375566")
-	if (rect == HINT or rect == PUZZLE_HINT) and enabled:
+	if rect in [HINT, PUZZLE_HINT, NAV_TIP] and enabled:
 		face = GOLD
 	elif rect == UNDO and enabled:
 		face = Color("#84d8fa")
@@ -825,7 +930,9 @@ func _button(rect: Rect2, caption: String, enabled: bool) -> void:
 		rect.position.y += 6
 	panel(rect, face, 24)
 	var pixels := 38
-	if rect.size == HINT.size:
+	if rect in [NAV_TIP, NAV_UNDO, NAV_RESET]:
+		pixels = 28
+	elif rect.size == HINT.size:
 		pixels = 26
 	elif rect.size == ACTION.size or rect.size == BONUS.size or rect.size == PUZZLE_HINT.size:
 		pixels = 32
@@ -841,7 +948,13 @@ func _results() -> void:
 		star(Vector2(234 + i * 126, 337 if i == 1 else 359), radius, Color("#ed9e22") if i < shift.stars() else Color("#d6c6a9"))
 	label_at("Все смены пройдены!" if final else "Смена завершена!", 0, 478, 47, INK, 720)
 	label_at("Заказы 5 / 5     Ходы %d / %d" % [shift.moves, shift.target_moves()], 0, 545, 33, INK, 720)
-	label_at("Подсказок: %d     Рекорд: %d из 3" % [shift.hints, campaign.best[shift.level]], 0, 600, 29, INK, 720, false)
+	label_at("Подсказок: %d     Звёзд: %d из 3" % [shift.hints, campaign.best[shift.level]], 0, 590, 28, INK, 720, false)
+	var record := campaign.fewest[shift.level]
+	var caption := "Рекорд по ходам · %d" % record
+	if campaign.previous_record > record:
+		caption = "Новый рекорд!   %d → %d" % [campaign.previous_record, record]
+	panel(Rect2(113, 609, 494, 59), Color("#bdeed7"), 20)
+	label_at(caption, 113, 649, 27, INK, 494)
 	var news := ["Видна следующая коробка", "Можно отменить два хода",
 			"Видны две следующие коробки", "Можно отменить три хода"]
 	var progress_text := "Дальше — " + str(Shift.LEVELS[shift.level + 1].title) if not final else "Соберите все 102 звезды"
@@ -849,7 +962,7 @@ func _results() -> void:
 		progress_text = news[shift.level]
 	if final and campaign.best.count(3) == Campaign.COUNT:
 		progress_text = "Все 102 звезды собраны!"
-	label_at(progress_text, 0, 682, 30, INK, 720)
+	label_at(progress_text, 0, 715, 28, INK, 720)
 	_button(NEXT, "Выбрать смену" if final else "Дальше", true)
 	_button(AGAIN, "Заново", true)
 	if not campaign.gold_theme and ads.available():
@@ -874,6 +987,14 @@ func _guide() -> void:
 			["Платформа", "Любой ход с приёмки вращает", "четыре клетки по часовой стрелке."],
 			["Перестановки", "Переносы с поля и из запаса", "не поворачивают платформу."],
 			["Отмена", "Кнопка «Назад» вернёт и коробки,", "и отметки сканеров."],
+		]
+	elif choosing and tab == Tab.DAILY and weekly:
+		lines = [
+			["Доставка", "Остановитесь на жёлтой коробке,", "затем у зелёного склада."],
+			["Движение", "Проведите пальцем в сторону или", "нажмите клетку в ряду фургона."],
+			["Остановки", "Фургон едет до края или преграды.", "Если проехали мимо, груз останется."],
+			["Рекорд", "За минимум ходов ещё 10 монет.", "Подсказки и отмена бесплатны."],
+			["Кубок", "Завершите все три рейса за неделю.", "Новые маршруты каждый понедельник."],
 		]
 	elif choosing and tab == Tab.DEPOT:
 		lines = [

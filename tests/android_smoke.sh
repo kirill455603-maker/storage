@@ -39,7 +39,7 @@ until timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; d
 done
 adb shell input keyevent 82
 apk=build/warehouse-preview.apk
-pkg=com.kirill455603.warehouseshift.preview.v7
+pkg=com.kirill455603.warehouseshift.preview.v8
 # Finish display configuration before installing the game. A density change
 # during engine startup can recreate the Android activity.
 adb shell wm size 720x1280
@@ -50,8 +50,8 @@ adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
-adb install --no-incremental --no-streaming "$RUNNER_TEMP/warehouse-0.6.0.apk"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=6 '
+adb install --no-incremental --no-streaming "$RUNNER_TEMP/warehouse-0.7.0.apk"
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=7 '
 adb shell am wait-for-broadcast-idle
 
 launch_game() {
@@ -129,6 +129,10 @@ PYTHON
 launch_game
 sleep 3
 wait_for_color 180 1031 ff8969
+# The 0.7.0 baseline starts with practice on a clean device.
+adb shell input tap 507 58
+wait_for_color 180 1031 ff8969
+sleep 1
 capture baseline
 adb shell input swipe 180 1031 108 585 900
 wait_for_color 262 1193 66f2bd
@@ -142,7 +146,7 @@ grep -Fq 'Warehouse restored: shift=1 completed=1 cursor=1' "$RUNNER_TEMP/start.
 adb shell am force-stop "$pkg"
 # Require a real package replacement. Never clear or reinstall after a failure.
 adb install -r --no-incremental --no-streaming "$apk"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=7 '
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=8 '
 adb shell am wait-for-broadcast-idle
 launch_game
 grep -Fq 'Warehouse restored: shift=1 completed=1 cursor=1' "$RUNNER_TEMP/start.log"
@@ -272,3 +276,33 @@ launch_game
 grep -Fq 'Warehouse restored: shift=2 completed=0 cursor=0' "$RUNNER_TEMP/start.log"
 grep -Fq 'Warehouse wallet: coins=35 history=1 claimed=1' "$RUNNER_TEMP/start.log"
 grep -Fq 'Warehouse sound: music=0 effects=0' "$RUNNER_TEMP/start.log"
+
+# Drive all three routes by reading the board and using touch input only.
+wait_for_color 180 1031 61ccf7
+adb shell input tap 185 60
+sleep 1
+adb shell input tap 222 175
+wait_for_color 95 270 ffcd68
+adb shell input tap 532 268
+wait_for_color 409 270 ffcd68
+capture 15-cup
+for y in 546 722 898; do
+    adb shell input tap 565 "$y"
+    wait_for_color 127 1015 ffcd68
+    capture "16-route-$y"
+    python3 tests/android_cup.py || { capture failed-cup; exit 1; }
+    wait_for_color 127 1015 375566
+    capture "17-finish-$y"
+    adb shell input tap 360 1145
+    sleep 1
+done
+capture 18-trophy
+adb logcat -d -s godot AndroidRuntime > "$RUNNER_TEMP/cup.log"
+if grep -E 'ERROR:|FATAL EXCEPTION' "$RUNNER_TEMP/cup.log"; then
+    exit 1
+fi
+adb shell am force-stop "$pkg"
+launch_game
+grep -Fq 'Warehouse restored: shift=2 completed=0 cursor=0' "$RUNNER_TEMP/start.log"
+grep -Fq 'Warehouse wallet: coins=145 history=1 claimed=1' "$RUNNER_TEMP/start.log"
+grep -Eq 'Warehouse cup: wins=3 cups=1 first=[4-6] record=16' "$RUNNER_TEMP/start.log"

@@ -28,6 +28,7 @@ func _run() -> void:
 		puzzle_table, puzzle_rewards, puzzle_saves, puzzle_controls,
 		depot_rewards, depot_controls, depot_migration, cargo_types,
 		new_mechanics, new_pages, training, audio_controls, warehouse_upgrade,
+		delivery_maps, weekly_rewards, route_saves, route_controls, move_records,
 	]
 	for test in cases:
 		var before := failures
@@ -445,7 +446,7 @@ func old_save() -> bool:
 	check(copy.restore(JSON.parse_string(JSON.stringify(old))), "migrate from 0.2.0")
 	check(copy.active.completed == 1 and copy.active.reserve == B and copy.active.cursor == 2,
 			"progress after migration")
-	check(copy.snapshot().version == 5, "write new save format")
+	check(copy.snapshot().version == 6, "write new save format")
 	return true
 
 
@@ -1002,4 +1003,157 @@ func warehouse_upgrade() -> bool:
 	check(copy.restore(saved) and copy.active.sealed and copy.snapshot() == saved, "persist two stamps")
 	saved.shifts[24].scanned = false
 	check(not copy.restore(saved), "reject second stamp without first")
+	return true
+
+
+const Delivery := preload("res://game/delivery.gd")
+
+
+func delivery_maps() -> bool:
+	var seen := {}
+	for week in 64:
+		for tier in 3:
+			var route := Delivery.new(tier, week)
+			var key := str([route.start, route.pickup, route.depot, route.walls])
+			check(not seen.has(key), "distinct weekly layout")
+			seen[key] = true
+			check(route.par >= 4 + 3 * tier and route.par <= 6 + 3 * tier, "increasing difficulty")
+			var queue := [route.start]
+			var distances := {route.start: 0}
+			var k := 0
+			while k < queue.size():
+				var state: int = queue[k]
+				k += 1
+				route.state = state
+				if route.solved():
+					check(distances[state] == route.par, "shortest path to depot")
+					continue
+				var path := route.path_to_goal()
+				if path.is_empty():
+					return false
+				for d in 4:
+					var stop := route.stop(state, d)
+					if not distances.has(stop):
+						queue.append(stop)
+						distances[stop] = distances[state] + 1
+			route.reset()
+			var directions := route.path_to_goal()
+			for digit in directions:
+				if route.drive(int(digit)) < 0:
+					return false
+			check(route.solved() and route.best == route.par, "each board playable")
+	check(seen.size() == 192, "all maps checked")
+	return true
+
+
+func weekly_rewards() -> bool:
+	var w := Campaign.Economy.new()
+	w.refresh(4) # Monday
+	check((w.day + 3) % 7 == 0, "Monday boundary")
+	var r := w.routes[0]
+	check(w.drive(-1, 0) < 0 and w.drive(0, 5) < 0 and r.history.is_empty(), "invalid drive")
+	for d in [0, 2, 0, 2]:
+		w.drive(0, d)
+	for digit in r.path_to_goal():
+		w.drive(0, int(digit))
+	check(r.solved() and not r.undo() and w.coins == 15 and r.best > r.par, "long route earns base reward")
+	for i in 3:
+		r = w.routes[i]
+		r.reset()
+		for digit in r.path_to_goal():
+			w.drive(i, int(digit))
+		check(r.best == r.par and w.victories() == i + 1, "personal best")
+	check(w.coins == 110 and w.cups == 1, "three routes one trophy")
+	r.reset()
+	for digit in r.path_to_goal():
+		w.drive(2, int(digit))
+	check(w.coins == 110 and w.cups == 1, "no duplicate award")
+	check(w.refresh(10) and w.victories() == 3, "Sunday retains records")
+	check(w.refresh(11) and w.victories() == 0 and w.cups == 1 and w.coins == 110, "Monday reset")
+	check(not w.refresh(4) and w.routes[2] != r and w.victories() == 0, "no rollback")
+	return true
+
+
+func route_saves() -> bool:
+	var g := Campaign.new()
+	var r := g.economy.routes[2]
+	var path := r.path_to_goal()
+	for digit in path:
+		g.economy.drive(2, int(digit))
+		if r.state >= 25:
+			break
+	var copy := Campaign.new()
+	var data := g.snapshot()
+	check(copy.restore(JSON.parse_string(JSON.stringify(data))) and copy.snapshot() == data, "resume loaded van")
+	var restored := copy.economy.routes[2]
+	check(restored.state == r.state and restored.undo() and restored.state < 25, "undo pickup after restart")
+	check(restored.drive(int(r.steps[-1])) == 0 and restored.state == r.state, "restore after undo")
+	data.economy.routes[2].steps += "x"
+	check(not copy.restore(data) and copy.snapshot() == g.snapshot(), "invalid move history rejected")
+	data = g.snapshot()
+	data.economy.routes[1].best = 1
+	check(not copy.restore(data), "impossible record rejected")
+	return true
+
+
+func route_controls() -> bool:
+	var v := Main.instantiate()
+	v.save_path = ""
+	root.add_child(v)
+	tap(v, v.MENU)
+	tap(v, v.tab_rect(v.Tab.DAILY))
+	tap(v, v.WEEK)
+	tap(v, v.route_card(0))
+	check(v._in_race() and v.course == 0, "open weekly screen")
+	var r: Delivery = v.campaign.economy.routes[0]
+	tap(v, v.NAV_TIP)
+	check(v.tip == int(r.path_to_goal()[0]), "show optimal move")
+	var start: Vector2 = v.waypoint(r.start)
+	var end: Vector2 = v.waypoint(r.stop(r.start, v.tip))
+	touch(v, start, true)
+	touch(v, end, false, 0, true)
+	check(r.history.is_empty(), "cancelled swipe")
+	touch(v, start, true)
+	touch(v, end, false)
+	check(r.history.size() == 1 and v.tip == -1, "swipe to stop")
+	tap(v, v.NAV_UNDO)
+	check(r.state == r.start and r.history.is_empty(), "undo from UI")
+	for digit in r.path_to_goal():
+		var target: Vector2 = v.waypoint(r.stop(r.state, int(digit)))
+		touch(v, target, true)
+		touch(v, target, false)
+	check(r.solved() and v.campaign.economy.coins == 25 and v.shift.moves == 0, "tap to finish")
+	tap(v, v.NAV_RESET)
+	check(r.state == r.start and r.best == r.par, "replay preserves record")
+	tap(v, v.BACK)
+	check(v.course == -1 and v.weekly and v.choosing, "back to list")
+	tap(v, v.TODAY)
+	check(not v.weekly, "return to daily tasks")
+	v.free()
+	return true
+
+
+func move_records() -> bool:
+	var game := Campaign.new()
+	for extra in [3, 0, 2]:
+		game.active.reset()
+		for i in extra:
+			if not game.active.move(6, HOLD) or not game.active.move(HOLD, 6):
+				return false
+		for j in 5:
+			if not arrange(game.active) or not game.send():
+				return false
+		if extra == 0:
+			check(game.fewest[0] == game.previous_record - 6, "faster replay improves record")
+		if extra == 2:
+			check(game.fewest[0] == game.previous_record, "slower replay keeps record")
+	var copy := Campaign.new()
+	check(copy.restore(game.snapshot()) and copy.fewest == game.fewest, "records persist")
+	var data := game.snapshot()
+	data.version = 5
+	data.erase("fewest")
+	data.economy.erase("routes")
+	data.economy.erase("cups")
+	check(copy.restore(data) and copy.fewest[0] == game.active.moves, "0.7.0 uses last finished run")
+	check(copy.economy.coins == game.economy.coins and copy.economy.victories() == 0, "no migration payments")
 	return true

@@ -3,7 +3,7 @@ extends RefCounted
 const Shift := preload("res://game/shift.gd")
 const Economy := preload("res://game/economy.gd")
 const Depot := preload("res://game/depot.gd")
-const VERSION := 5
+const VERSION := 6
 const OLD_COUNT := 6
 const COUNT := len(Shift.LEVELS)
 
@@ -14,6 +14,8 @@ var trained := false
 var economy := Economy.new()
 var last_gain := 0
 var best: Array[int] = []
+var fewest: Array[int] = []
+var previous_record := 0
 var gold_theme := false
 var current := 0
 var cleared := 0
@@ -29,11 +31,13 @@ func _init() -> void:
 	for i in COUNT:
 		shifts.append(Shift.new(i))
 		best.append(0)
+		fewest.append(0)
 
 
 func select(index: int) -> bool:
 	if index < 0 or index >= COUNT or index > cleared:
 		return false
+	previous_record = 0
 	current = index
 	return true
 
@@ -47,6 +51,9 @@ func send() -> bool:
 	economy.coins += rank()
 	last_gain += rank()
 	if active.finished():
+		previous_record = fewest[current]
+		if previous_record == 0 or active.moves < previous_record:
+			fewest[current] = active.moves
 		cleared = maxi(cleared, current + 1)
 		best[current] = maxi(best[current], active.stars())
 		_apply_upgrades()
@@ -118,7 +125,7 @@ func snapshot() -> Dictionary:
 		states.append({"sealed": g.sealed, "scanned": g.scanned, "moves": g.moves, "hints": g.hints, "completed": g.completed, "cursor": g.cursor,
 				"reserve": g.reserve, "board": g.board.duplicate()})
 	return {"version": VERSION, "music": music, "sounds": sounds, "trained": trained,
-			 "depot": depot.snapshot(), "economy": economy.snapshot(), "gold_theme": gold_theme, "best": best.duplicate(), "current": current, "cleared": cleared, "shifts": states}
+			 "depot": depot.snapshot(), "economy": economy.snapshot(), "gold_theme": gold_theme, "best": best.duplicate(), "fewest": fewest.duplicate(), "current": current, "cleared": cleared, "shifts": states}
 
 
 # JSON numbers arrive as floats. Validate before converting or indexing.
@@ -180,7 +187,7 @@ func restore(data: Variant) -> bool:
 	if not data is Dictionary or not _integer(data.get("version"), 1, VERSION):
 		return false
 	var old := int(data.version) < 3
-	var saved_count: int = [0, OLD_COUNT, OLD_COUNT, 16, 24, COUNT][int(data.version)]
+	var saved_count: int = [0, OLD_COUNT, OLD_COUNT, 16, 24, 34, COUNT][int(data.version)]
 	for key in ["music", "sounds", "trained"]:
 		if not data.get(key, true) is bool:
 			return false
@@ -207,6 +214,9 @@ func restore(data: Variant) -> bool:
 		if not _integer(record, 0, 3):
 			return false
 		records.append(int(record))
+	var minima: Array[int] = []
+	if data.version == VERSION and (not data.get("fewest") is Array or data.fewest.size() != COUNT):
+		return false
 	var loaded: Array[Shift] = []
 	for i in COUNT:
 		var g := Shift.new(i)
@@ -214,6 +224,16 @@ func restore(data: Variant) -> bool:
 			return false
 		if g.finished() and i >= data.cleared:
 			return false
+		var minimum := g.moves if g.finished() else 0
+		if data.version == VERSION:
+			if not _integer(data.fewest[i], 0, 1000000000):
+				return false
+			minimum = int(data.fewest[i])
+			if minimum > 0 and (i >= data.cleared or minimum < g.layout.queue.size()):
+				return false
+			if g.finished() and g.moves > 0 and (minimum == 0 or minimum > g.moves):
+				return false
+		minima.append(minimum)
 		loaded.append(g)
 	music = data.get("music", true)
 	sounds = data.get("sounds", true)
@@ -228,6 +248,8 @@ func restore(data: Variant) -> bool:
 	depot = building
 	economy = wallet
 	best = records
+	fewest = minima
+	previous_record = 0
 	shifts = loaded
 	cleared = int(data.cleared)
 	current = int(data.current)
