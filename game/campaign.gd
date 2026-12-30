@@ -27,6 +27,7 @@ const COUNT := len(Shift.LEVELS)
 var depot := Depot.new()
 var music := true
 var sounds := true
+var haptics := true
 var trained := false
 var economy := Economy.new()
 var last_gain := 0
@@ -164,7 +165,7 @@ func snapshot() -> Dictionary:
 				"best_chain": g.best_chain, "swap_used": g.swap_used,
 				"sealed": g.sealed, "scanned": g.scanned, "moves": g.moves, "hints": g.hints, "completed": g.completed, "cursor": g.cursor,
 				"reserve": g.reserve, "board": g.board.duplicate()})
-	return {"ink": ink, "version": VERSION, "theme": theme, "music": music, "sounds": sounds, "trained": trained,
+	return {"haptics": haptics, "ink": ink, "version": VERSION, "theme": theme, "music": music, "sounds": sounds, "trained": trained,
 			 "depot": depot.snapshot(), "economy": economy.snapshot(), "gold_theme": gold_theme, "best": best.duplicate(), "fewest": fewest.duplicate(), "current": current, "cleared": cleared, "shifts": states}
 
 
@@ -263,7 +264,7 @@ func restore(data: Variant) -> bool:
 		return false
 	var old := int(data.version) < 3
 	var saved_count: int = [0, OLD_COUNT, OLD_COUNT, 16, 24, 34, 34, 34, COUNT][int(data.version)]
-	for key in ["music", "sounds", "trained"]:
+	for key in ["music", "sounds", "trained", "haptics"]:
 		if not data.get(key, true) is bool:
 			return false
 	var wallet := Economy.new()
@@ -329,6 +330,7 @@ func restore(data: Variant) -> bool:
 	theme = int(selected_theme)
 	music = data.get("music", true)
 	sounds = data.get("sounds", true)
+	haptics = data.get("haptics", true)
 	trained = data.get("trained", true)
 	gold_theme = data.get("gold_theme", false) is bool and data.get("gold_theme", false)
 	if old:

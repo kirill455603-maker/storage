@@ -10,8 +10,8 @@ var petting := false
 
 func kitten(at: Vector2, width: float, pose: int, bounce := 0.0) -> void:
 	var size_px := Vector2(width * (1 - 0.07 * bounce), width * (1 + 0.07 * bounce))
-	var tile := Vector2(pose % 2, floori(pose / 2.0)) * 320
-	draw_texture_rect_region(CAT, Rect2(at - size_px / 2 - Vector2(0, bounce * 10), size_px),
+	var tile := Vector2(pose % 2, floori((pose % 4) / 2.0)) * 320
+	draw_texture_rect_region(MOODS if pose >= 4 else CAT, Rect2(at - size_px / 2 - Vector2(0, bounce * 10), size_px),
 			Rect2(tile, Vector2.ONE * 320))
 
 
@@ -44,7 +44,7 @@ func cat_album(t: float) -> void:
 		pos.y = 240 + (pos.y - 240) * 0.55
 		if absf(pos.x - 360) > 160:
 			paw(pos, 18, dye(campaign.ink, i))
-	kitten(Vector2(360, 240), 258, 1 if petting else 2, sin(t * PI))
+	living_cat(Vector2(360, 240), 258, petting)
 	if petting:
 		for side in [-1, 1]:
 			sparks(Vector2(360 + 126 * side, 200), t, GOLD)
@@ -92,3 +92,98 @@ func cat_jump(t: float) -> void:
 		label_at(title, 47, 691, 30, GOLD, 422)
 		label_at("Нажмите на кота вверху", 47, 726, 23, PAPER, 422)
 		sparks(Vector2(550, 783), v, GOLD)
+
+
+const MOODS := preload("res://game/moods.webp")
+var last_touch := Time.get_ticks_msec() * 0.001
+var idle := 0.0
+var emotion := 0
+var until := 0.0
+var speech_end := -10.0
+var words := PackedStringArray()
+
+
+func touch_cat() -> void:
+	if idle >= 22:
+		react(6, "")
+	last_touch = Time.get_ticks_msec() * 0.001
+	idle = 0
+
+
+func react(frame: int, line: String, important := false) -> void:
+	emotion = frame
+	until = Time.get_ticks_msec() * 0.001 + 1.65
+	if line.is_empty() or (not important and until < speech_end + 10):
+		return
+	var mid := line.length() / 2.0
+	var split := line.find(" ")
+	for i in line.length():
+		if line[i] == " " and absf(mid - i) < absf(mid - split):
+			split = i
+	words = PackedStringArray([line.left(split), line.substr(split + 1)])
+	speech_end = until + 1.45
+
+
+func cat_frame(happy: bool) -> int:
+	if petting:
+		return 1
+	if world_time < until:
+		return emotion
+	if idle >= 22:
+		return 2
+	if idle >= 11 and idle < 14:
+		return 7
+	if happy:
+		return 1
+	return 4 if fmod(idle, 4.2) > 4.03 else 0
+
+
+func living_cat(at: Vector2, width: float, happy: bool) -> void:
+	var frame := cat_frame(happy)
+	var scale_px := width / 320.0
+	var beat := sin(world_time * 3)
+	if frame == 7:
+		var end := at + Vector2(153, 82 + 28 * beat) * scale_px
+		draw_line(at, end, GOLD, 11 * scale_px, true)
+	if frame == 2:
+		label_at("Z", at.x + width * 0.33, at.y - width * 0.33 + beat * 3, int(width * 0.18), PAPER)
+	if frame == 1 and world_time < until:
+		var phase := 1.65 - (until - world_time)
+		if phase >= 0 and phase < 0.56:
+			var u := phase / 0.56
+			panel(Rect2(at + Vector2(-78,55) * scale_px,Vector2(156,86) * scale_px), Color("#c97939"), 6)
+			panel(Rect2(at + Vector2(-14,55) * scale_px,Vector2(28,69) * scale_px), GOLD, 3)
+			kitten(at + Vector2(-50 * (1-u), -48 * sin(u * PI)) * scale_px, width * 0.76, 3)
+			return
+	if frame in [0, 6, 7]:
+		# Move the ears independently, keeping the cap and eyes anchored.
+		var xs := [0, 35, 75, 120, 176, 218, 257, 320]
+		var ys := [0, 20, 64, 106, 320]
+		var points := PackedVector2Array()
+		var uv := PackedVector2Array()
+		for y in ys:
+			for x in xs:
+				var p := Vector2(x,y)
+				uv.append((p + Vector2(frame % 2, 1 if frame >= 6 else 0) * 320) / 640.0)
+				if frame == 6 and x >= 176 and y < 106:
+					p.x += 17 * beat * (1.0 - y / 106.0)
+				elif frame == 7 and x >= 218:
+					p.y += beat * 9
+				if frame == 0 and y < 106 and (x <= 75 or x >= 218):
+					p.x += (1.0 - y / 106.0) * 13 * sin(world_time * 13) * pow(maxf(0,beat), 4)
+				points.append(at + (p - Vector2(160,160 + beat * 3)) * scale_px)
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), ear_indices, points, PackedColorArray([Color.WHITE]), uv, PackedInt32Array(), PackedFloat32Array(), MOODS.get_rid() if frame >= 6 else CAT.get_rid())
+		return
+	kitten(at, width, frame, 0.35 * beat if frame != 1 else sin(world_time * 8) * 0.66)
+
+
+var ear_indices := _grid()
+
+
+func _grid() -> PackedInt32Array:
+	var indices := PackedInt32Array()
+	for row in 4:
+		for col in 7:
+			var i := row * 8 + col
+			indices.append_array(PackedInt32Array([i, i+1, i+8, i+1, i+9, i+8]))
+	return indices

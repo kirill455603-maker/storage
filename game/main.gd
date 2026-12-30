@@ -18,7 +18,10 @@ const GUIDE := Rect2(604, 14, 90, 96)
 const BONUS := Rect2(100, 1136, 520, 92)
 const MUSIC := Rect2(42, 870, 310, 84)
 const SOUNDS := Rect2(368, 870, 310, 84)
-const TRAIN := Rect2(42, 969, 636, 91)
+const TRAIN := Rect2(42, 969, 310, 91)
+const VIBRATION := Rect2(368, 969, 310, 91)
+var tilt := 0.0
+var ambient := Timer.new()
 const LESSON := [
 	[Shift.INTAKE, 5, "Перетащите обувь к такой же коробке"],
 	[-1, -1, "Есть три соседние коробки. Отправьте их"],
@@ -35,7 +38,7 @@ var rotating := false
 var exchanged := -1
 var dropped := -1
 var accepted := false
-enum Action { GUIDE, MENU, SEND, NEXT, AGAIN, HINT, UNDO, BONUS,
+enum Action { HAPTICS = 200, GUIDE = 0, MENU, SEND, NEXT, AGAIN, HINT, UNDO, BONUS,
 	WALLET, MUSIC, SOUNDS, TRAIN, SKIP, PAIR_HINT, PAIR_RESET,
 	TODAY, WEEK, ROUTE_HINT, ROUTE_UNDO, ROUTE_RESET,
 	VISIT = 137, DAILY_LINK, CUP_LINK, CAT_BOOK, PET_CAT, INK_PICK,
@@ -74,6 +77,7 @@ func _ready() -> void:
 	if ProjectSettings.get_setting("warehouse/ads/enabled", false) and Engine.has_singleton("WarehouseAds"):
 		ads.attach(Engine.get_singleton("WarehouseAds"))
 	if not save_path.is_empty() and campaign.load_progress(save_path):
+		react(1, "С возвращением!")
 		print_debug("Warehouse restored: shift=%d completed=%d cursor=%d" % [
 				shift.level + 1, shift.completed, shift.cursor])
 	print_debug("Warehouse wallet: coins=%d history=%d claimed=%d" % [
@@ -92,6 +96,9 @@ func _ready() -> void:
 	clock.timeout.connect(_refresh_day)
 	add_child(clock)
 	clock.start()
+	add_child(ambient)
+	ambient.timeout.connect(_animate_space)
+	ambient.start(0.08)
 	print_debug("Warehouse cup: wins=%d cups=%d first=%d record=%d" % [
 			campaign.economy.victories(), campaign.economy.cups,
 			campaign.economy.routes[0].best, campaign.fewest[0]])
@@ -178,6 +185,24 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+func _animate_space() -> void:
+	var now := Time.get_ticks_msec() * 0.001
+	idle = now - last_touch
+	if idle >= 11 and idle < 11.15 and not album and not choosing and not helping:
+		react(7, "Эта коробка подозрительно шуршит…")
+	world_time = now
+	ambient.wait_time = 0.45 if idle > 22 else 0.08
+	if source != NONE:
+		tilt *= 0.48
+	if album or (not choosing and not collection and not helping):
+		queue_redraw()
+
+
+func _buzz() -> void:
+	if campaign.haptics and OS.has_feature("android"):
+		Input.vibrate_handheld(16)
+
+
 func _bonus() -> void:
 	campaign.gold_theme = true
 	_save()
@@ -237,6 +262,8 @@ func _action_at(pos: Vector2) -> int:
 			return Action.MUSIC
 		if SOUNDS.has_point(pos):
 			return Action.SOUNDS
+		if VIBRATION.has_point(pos):
+			return Action.HAPTICS
 		if TRAIN.has_point(pos):
 			return Action.TRAIN
 		return Action.GUIDE if BACK.has_point(pos) or GUIDE.has_point(pos) or MENU.has_point(pos) else NONE
@@ -351,6 +378,12 @@ func _activate(action: int) -> void:
 		pair_hint.clear()
 	if action != Action.HINT:
 		advice.clear()
+	if action == Action.HAPTICS:
+		campaign.haptics = not campaign.haptics
+		sound.play("tap")
+		_buzz()
+		_save()
+		return
 	if action == Action.CAT_BOOK:
 		album = not album
 		_clear_effect()
@@ -508,6 +541,14 @@ func _activate(action: int) -> void:
 			var before := shift.prints
 			if campaign.send():
 				stamped = shift.prints != before
+				if shift.finished() and campaign.previous_record > shift.moves:
+					react(1, "У нас новый рекорд!", true)
+				elif shift.finished():
+					react(1, "Попробуем ещё одну смену?", true)
+				elif stamped:
+					react(1, "Я нашёл кое-что интересное!")
+				else:
+					react(1, "Мяу! Отличная работа!")
 				if stamped:
 					sound.play("meow")
 				campaign.trained = true
@@ -547,18 +588,30 @@ func _input(event: InputEvent) -> void:
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT]:
 		sound.pause_audio(true)
+		ambient.paused = true
 	elif what in [NOTIFICATION_APPLICATION_RESUMED, NOTIFICATION_APPLICATION_FOCUS_IN]:
 		sound.pause_audio(false)
+		if ambient.paused:
+			touch_cat()
+			react(1, "С возвращением!")
+		ambient.paused = false
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_MOUSE_EXIT, NOTIFICATION_APPLICATION_PAUSED]:
 		_cancel()
 
 
 func _lifted_position(pos: Vector2) -> Vector2:
 	var lift := pos - Vector2(0, 56 if pointer != MOUSE else 14)
+	var dest := slot_at(pos)
+	if source != NONE and shift.can_move(source, dest) and (practice == null or dest == LESSON[step][1]):
+		var distance := pos.distance_to(center(dest))
+		lift = lift.lerp(center(dest), 0.88 * (1.0 - smoothstep(0, 75, distance)))
 	return lift.clamp(Vector2(60, 65), Vector2(660, 1216))
 
 
 func _drag(pos: Vector2) -> void:
+	if source != NONE:
+		tilt = clampf(tilt * 0.5 + (pos.x - finger.x) * 0.004, -0.115, 0.115)
+		last_touch = Time.get_ticks_msec() * 0.001
 	finger = pos
 	queue_redraw()
 
@@ -618,6 +671,7 @@ func _drive(pos: Vector2) -> void:
 
 func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 	if down and not canceled and pointer == NONE:
+		touch_cat()
 		if not audio_started:
 			audio_started = true
 			sound.configure(campaign.music, campaign.sounds)
@@ -645,6 +699,8 @@ func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 				return
 			_clear_effect()
 			source = slot
+			finger = pos
+			tilt = 0
 			sound.play("lift")
 		pointer = id
 		_drag(pos)
@@ -665,6 +721,9 @@ func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 				var guided := practice != null
 				accepted = (not guided or dropped == LESSON[step][1]) and shift.move(source, dropped)
 				if accepted:
+					_buzz()
+					if source == Shift.INTAKE and shift.item_at(Shift.INTAKE) == Shift.Item.GIFTS:
+						react(5, "А что в этой коробке?", true)
 					exchanged = source if exchange else NONE
 					rotating = source == Shift.INTAKE and shift.layout.has("rotor")
 					landing = shift.landing_slot(source, dropped)
@@ -771,7 +830,10 @@ func _draw() -> void:
 		if accepted:
 			sparks(dest, t, MINT if landing in shift.selected else GOLD)
 		animated.y -= 9 * absf(sin(t * TAU)) * (1 - t)
-		crate(shift.item_at(landing), animated, landing in shift.selected)
+		var squash := 0.105 * sin((t - 0.4) * TAU / 0.6) * sin(t * PI) if t > 0.4 else 0.0
+		draw_set_transform(origin() + animated, 0, Vector2(1 + squash, 1 - squash))
+		crate(shift.item_at(landing), Vector2.ZERO, landing in shift.selected)
+		draw_set_transform(origin())
 	_marks()
 	if practice == null:
 		for slot in shift.trail():
@@ -828,8 +890,13 @@ func _draw() -> void:
 			panel(Rect2(center(target) - Vector2(59, 59), Vector2(118, 118)),
 					Color(1, 0.3, 0.2, 0.18), 16, PAINT[0], 5)
 		var lift := _lifted_position(finger)
-		panel(Rect2(lift - Vector2(60, 64), Vector2(120, 126)), INK, 22, GOLD, 5)
-		crate(shift.item_at(source), lift)
+		var shadow := lift + Vector2(tilt * 95, 19)
+		for blur in [12, 6, 0]:
+			panel(Rect2(shadow - Vector2(55, 54), Vector2(110, 108)).grow(blur), Color(0,0,0,0.16), 24)
+		draw_set_transform(origin() + lift, tilt, Vector2.ONE * 1.075)
+		panel(Rect2(-60, -64, 120, 126), INK, 22, GOLD, 5)
+		crate(shift.item_at(source), Vector2.ZERO)
+		draw_set_transform(origin())
 	_overlay()
 
 
@@ -927,12 +994,17 @@ func _header() -> void:
 		hub_label(GUIDE, "?", false)
 		return
 	panel(MENU, Color("#204659"), 22, MINT if campaign.depot.enabled[Depot.Decor.SIGN] else Color.TRANSPARENT, 3)
-	var pose := 1 if stamped or shift.trail_ready() else 0
-	kitten(Vector2(68, 54), 96, pose, 0.6 * sin(pulse * TAU / 1.6) if is_processing() else 0.0)
+	living_cat(Vector2(68, 54), 96, stamped or shift.trail_ready())
 	panel(Rect2(24, 88, 88, 29), INK, 13)
 	label_at("Скотч", 24, 110, 21, GOLD, 88)
-	label_at("Склад на смене", 111, 55, 27, PAPER)
-	label_at("Смена %d / %d" % [shift.level + 1, Campaign.COUNT], 111, 91, 26, GOLD)
+	if speaking():
+		panel(Rect2(113, 19, 232, 60), PAPER, 15)
+		draw_colored_polygon(PackedVector2Array([Vector2(103,46),Vector2(120,36),Vector2(120,52)]), PAPER)
+		label_at(words[0], 114, 43, 21, INK, 230)
+		label_at(words[1], 114, 68, 21, INK, 230)
+	else:
+		label_at("Склад на смене", 111, 55, 27, PAPER)
+	label_at("Смена %d / %d" % [shift.level + 1, Campaign.COUNT], 111, 104 if speaking() else 91, 22 if speaking() else 26, GOLD)
 	for y in [49, 63, 77]:
 		panel(Rect2(352, y, 35, 5), PAPER, 2)
 	if available_reward() or available_medal():
@@ -1115,6 +1187,7 @@ func _floor() -> void:
 
 
 func _docks() -> void:
+	warehouse_lane()
 	label_at("ПРИЁМКА", 30, 960, 27, GOLD, 300)
 	label_at("ЗАПАС", 390, 960, 27, MUTED, 300)
 	panel(Rect2(36, 972, 288, 127), Color("#081d2b"), 18)
@@ -1125,7 +1198,7 @@ func _docks() -> void:
 			draw_circle(Vector2(57 + i * 27, y), 4, Color("#6a8a99"))
 	for x in [75, 268]:
 		for i in 2:
-			var point := Vector2(x + i * 13, 1035)
+			var point := Vector2(x + i * 13 + fmod(world_time * 32, 13), 1035)
 			draw_polyline(PackedVector2Array([point + Vector2(-6, -11), point + Vector2(4, 0),
 					point + Vector2(-6, 11)]), Color("#7592a2"), 4, true)
 	if shift.item_at(Shift.INTAKE) == Shift.EMPTY or shift.intake_full():
@@ -1167,6 +1240,8 @@ func _button(rect: Rect2, caption: String, enabled: bool) -> void:
 	if pushed:
 		rect.position.y += 6
 	panel(rect, face, 24)
+	if enabled:
+		panel(Rect2(rect.position + Vector2(20, 5), Vector2(rect.size.x - 40, 4)), Color(1,1,1,0.32), 2)
 	var pixels := 38
 	if rect == NEXT:
 		pixels = 32
@@ -1319,5 +1394,10 @@ func _guide() -> void:
 		label_at(lines[i][2], 70, y + 69, 26, INK, 0, false)
 	hub_label(MUSIC, "Музыка · " + ("вкл" if campaign.music else "выкл"), campaign.music)
 	hub_label(SOUNDS, "Звуки · " + ("вкл" if campaign.sounds else "выкл"), campaign.sounds)
-	hub_label(TRAIN, "Повторить обучение", false)
+	hub_label(TRAIN, "Обучение", false)
+	hub_label(VIBRATION, "Вибрация · " + ("вкл" if campaign.haptics else "выкл"), campaign.haptics)
 	_button(BACK, "Вернуться", true)
+
+
+func speaking() -> bool:
+	return world_time < speech_end and not choosing and not helping

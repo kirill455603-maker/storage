@@ -60,6 +60,8 @@ func symbol(kind: int, at: Vector2, factor := 1.0) -> void:
 
 func crate(kind: int, center: Vector2, marked := false) -> void:
 	var face := Rect2(center - Vector2(54, 57), Vector2(108, 104))
+	for blur in [5, 9]:
+		panel(Rect2(face.position + Vector2(0, 10), face.size).grow(blur), Color(0,0,0,0.08), 22)
 	panel(Rect2(face.position + Vector2(-4, 9), face.size + Vector2(8, 8)), Color(0, 0, 0, 0.26), 20)
 	if marked:
 		panel(face.grow(11), Color(0.25, 1, 0.76, 0.25), 22)
@@ -93,12 +95,17 @@ func crate(kind: int, center: Vector2, marked := false) -> void:
 
 
 func truck(at: Vector2, color: Color, ground: Color) -> void:
+	panel(Rect2(at + Vector2(-34, -22), Vector2(45, 37)), INK, 6)
 	panel(Rect2(at + Vector2(-32, -20), Vector2(41, 32)), color, 5)
 	panel(Rect2(at + Vector2(12, -10), Vector2(20, 22)), color, 4)
 	panel(Rect2(at + Vector2(15, -6), Vector2(12, 9)), ground, 2)
 	for x in [-19, 20]:
 		draw_circle(at + Vector2(x, 13), 10, ground)
 		draw_circle(at + Vector2(x, 13), 7, color)
+		draw_circle(at + Vector2(x, 13), 4, ground)
+	panel(Rect2(at + Vector2(-28,-18), Vector2(33,3)), Color(1,1,1,0.45), 1)
+	draw_line(at + Vector2(17,-4), at + Vector2(22,-4), PAPER, 2)
+	draw_circle(at + Vector2(30,6), 2, GOLD)
 
 
 func star(pos: Vector2, radius: float, color: Color) -> void:
@@ -188,3 +195,35 @@ func sparks(at: Vector2, t: float, color: Color) -> void:
 		var direction := Vector2.from_angle(PI / 8 + i * TAU / 8)
 		var start := at + direction * (58 + 28 * t)
 		draw_line(start, start + direction * 13, color, 5, true)
+
+
+var world_time := 0.0
+
+
+func warehouse_lane() -> void:
+	# A miniature mezzanine between the loading bays and the action bar.
+	panel(Rect2(36, 1104, 648, 33), Color("#0c2231"), 9)
+	for x in [54, 166, 278, 390, 502, 614]:
+		for i in 3:
+			var p := Vector2(x + 19 * i, 1117 - i % 2 * 4)
+			draw_rect(Rect2(p, Vector2(16, 13 + i % 2 * 4)), Color("#476071"))
+			draw_rect(Rect2(p + Vector2(6,0), Vector2(4,6)), Color("#829098"))
+		draw_rect(Rect2(x - 4, 1130, 65, 3), Color("#60828c"))
+		draw_rect(Rect2(x - 4, 1108, 3, 25), Color("#60828c"))
+		var lamp := Vector2(x + 79, 1107)
+		draw_line(lamp - Vector2(7,0), lamp + Vector2(7,0), PAPER, 3)
+		draw_colored_polygon(PackedVector2Array([lamp - Vector2(6,0),lamp + Vector2(6,0),lamp + Vector2(19,26),lamp + Vector2(-19,26)]),Color(1,0.87,0.52,0.13))
+	var phase := fmod(world_time, 20.0)
+	var pos := Vector2(360 - 286 * cos(phase * PI / 10), 1123)
+	draw_set_transform(origin() + pos, 0, Vector2(1 if phase < 10 else -1, 1))
+	panel(Rect2(-18,-14,21,21), INK, 4, GOLD, 2)
+	panel(Rect2(-15,-11,15,9), Color("#81cee2"), 2)
+	panel(Rect2(-24,-3,31,11), GOLD, 4)
+	draw_line(Vector2(9,-17), Vector2(9,6), MUTED, 3)
+	draw_line(Vector2(9,5), Vector2(28,5), MUTED, 3)
+	draw_rect(Rect2(11,-11,15,15), Color("#db8750"))
+	draw_rect(Rect2(16,-11,5,7), PAPER)
+	for x in [-16, 3]:
+		draw_circle(Vector2(x,8), 6, INK)
+		draw_circle(Vector2(x,8), 3, MUTED)
+	draw_set_transform(origin())

@@ -29,7 +29,7 @@ func _run() -> void:
 		depot_rewards, depot_controls, depot_migration, cargo_types,
 		new_mechanics, new_pages, training, audio_controls, warehouse_upgrade,
 		delivery_maps, weekly_rewards, route_saves, route_controls, move_records,
-		express_rules, express_saves, express_controls, scotch_trails, scotch_album,
+		express_rules, express_saves, express_controls, scotch_trails, scotch_album, cat_and_drag,
 	]
 	for test in cases:
 		var before := failures
@@ -1347,5 +1347,41 @@ func scotch_album() -> bool:
 		touch(v, at, false)
 	var restored := Campaign.new()
 	check(not v.album and restored.restore(v.campaign.snapshot()) and restored.ink == 1, "mint equipped")
+	v.free()
+	return true
+
+
+func cat_and_drag() -> bool:
+	var v = Main.instantiate()
+	v.save_path = ""
+	root.add_child(v)
+	v.idle = 4.12
+	check(v.cat_frame(false) == 4, "blink")
+	v.idle = 12
+	check(v.cat_frame(false) == 7, "packing tape")
+	v.idle = 23
+	check(v.cat_frame(true) == 2, "sleep overrides trail")
+	v.touch_cat()
+	check(v.cat_frame(false) == 6, "wake and stretch")
+	v.react(1, "Мяу! Отличная работа!")
+	var first = v.words
+	v.react(5, "А что в этой коробке?")
+	check(v.words == first and v.cat_frame(false) == 5, "speech cooldown independent of pose")
+	touch(v, v.center(IN), true)
+	var dest = v.center(5)
+	v._drag(dest)
+	check(v.tilt < 0 and v._lifted_position(dest).distance_to(dest) < 9, "snap and tilt")
+	check(v._lifted_position(v.center(6)).distance_to(v.center(6)) == 56, "occupied cell repels")
+	touch(v, dest, false)
+	check(v.accepted and v.landing == 5, "magnet matches drop")
+	tap(v, v.GUIDE)
+	tap(v, v.VIBRATION)
+	var restored := Campaign.new()
+	var data = v.campaign.snapshot()
+	check(restored.restore(data) and not restored.haptics, "haptics saved")
+	data.erase("haptics")
+	check(restored.restore(data) and restored.haptics, "legacy settings")
+	data.haptics = 1
+	check(not restored.restore(data), "invalid haptic setting")
 	v.free()
 	return true
