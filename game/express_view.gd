@@ -108,7 +108,7 @@ func express_toast(t: float) -> void:
 		return
 	var caption := "Ещё один экспресс — и обмен!"
 	if chain > 1:
-		caption = "Серия ×%d  ·  Обмен готов" % chain
+		caption = ["", "", "Отлично!", "Мастер склада!", "Потрясающе!", "Идеальная смена!"][chain] + "  ×%d" % chain
 	if unlocked_theme >= 0:
 		caption = "Новая тема «%s»" % Campaign.THEMES[unlocked_theme][0]
 	var y := 500 - 24 * smoothstep(0.0, 0.4, t)

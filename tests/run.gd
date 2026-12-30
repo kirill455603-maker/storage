@@ -29,7 +29,7 @@ func _run() -> void:
 		depot_rewards, depot_controls, depot_migration, cargo_types,
 		new_mechanics, new_pages, training, audio_controls, warehouse_upgrade,
 		delivery_maps, weekly_rewards, route_saves, route_controls, move_records,
-		express_rules, express_saves, express_controls, scotch_trails, scotch_album, cat_and_drag, home_shop, mischief_test, journal_test,
+		express_rules, express_saves, express_controls, scotch_trails, scotch_album, cat_and_drag, home_shop, mischief_test, journal_test, celebration_test,
 	]
 	for test in cases:
 		var before := failures
@@ -1516,5 +1516,27 @@ func journal_test() -> bool:
 	v.campaign.cleared = 1
 	tap(v,v.card_rect(0))
 	check(v.viewed==0,"photo opens")
+	v.free()
+	return true
+
+
+func celebration_test() -> bool:
+	var v = Main.instantiate()
+	v.save_path = ""
+	root.add_child(v)
+	for replay in 2:
+		if replay:
+			v.shift.reset()
+		for order in 5:
+			while v.shift.selected.is_empty():
+				var step = v.shift.suggest()
+				if step.is_empty() or not v.shift.move(step[0],step[1]):
+					return false
+			v._activate(v.Action.SEND)
+		check(v.campaign.journal.coupons == 1 and v.campaign.depot.gifts.count(9) == 1,"perfect bonus once")
+		var before = v.campaign.snapshot()
+		touch(v,Vector2(45,500),true)
+		touch(v,Vector2(45,500),false)
+		check(v.cargo.is_empty() and before == v.campaign.snapshot(),"skip keeps rewards")
 	v.free()
 	return true

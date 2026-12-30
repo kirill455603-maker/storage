@@ -33,6 +33,8 @@ var sound := preload("res://game/sound.gd").new()
 var audio_started := false
 var step := 0
 var congratulating := false
+var new_record_gift := false
+var new_card := ""
 var pulse := 0.0
 var rotating := false
 var exchanged := -1
@@ -90,6 +92,7 @@ func _ready() -> void:
 	print_debug("Warehouse sound: music=%d effects=%d" % [int(campaign.music), int(campaign.sounds)])
 	set_process(false)
 	if _first_order():
+		react(1,"Привет! Я Скотч.")
 		first_tip = shift.suggest()
 		set_process(true)
 	clock.wait_time = 5.0
@@ -667,7 +670,18 @@ func _activate(action: int) -> void:
 				return
 			var points := campaign.express_points()
 			var before := shift.prints
+			var old_chain := shift.best_chain
+			var first_clear := campaign.cleared == campaign.current
 			if campaign.send():
+				new_record_gift = shift.chain()==5 and old_chain<5
+				new_card = ""
+				if shift.finished() and first_clear:
+					for k in 9:
+						if shift.level == k*10:
+							new_card = "Фото «%s»" % Journal.CARDS[3][k]
+				if shift.finished() and shift.level==0 and 9 not in campaign.depot.gifts:
+					campaign.depot.gifts.append(9)
+					campaign.depot.wear[3] = 9
 				stamped = shift.prints != before
 				if shift.finished() and campaign.previous_record > shift.moves:
 					react(1, "У нас новый рекорд!", true)
@@ -687,7 +701,7 @@ func _activate(action: int) -> void:
 				sound.play("finish" if shift.finished() else "dispatch")
 				if shift.charged():
 					sound.play("reward")
-				_effect(1.72 if stamped else 1.25 if shift.finished() or shift.charged() else 0.84, campaign.last_gain)
+				_effect(3.2 if shift.finished() else 1.72 if stamped else 1.25 if shift.charged() else 0.84, campaign.last_gain)
 		Action.NEXT:
 			if not campaign.select(shift.level + 1):
 				page = floori(shift.level / float(PER_PAGE))
@@ -803,6 +817,9 @@ func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 		if not audio_started:
 			audio_started = true
 			sound.configure(campaign.music, campaign.sounds)
+		if shift.finished() and not cargo.is_empty():
+			_clear_effect()
+			queue_redraw()
 		pressed_action = _action_at(pos)
 		if pressed_action == NONE and _in_race():
 			if not YARD.has_point(pos) or campaign.economy.routes[course].solved():
@@ -1113,8 +1130,16 @@ func _overlay() -> void:
 		confetti(t)
 	if not cargo.is_empty():
 		if shift.finished():
+			if effect_time < 0.68:
+				dispatch_effect(cargo, effect_time/0.68, GOLD if shift.chain()==5 else MINT, GOLD)
+				return
 			confetti(t)
-			if unlocked_theme >= 0:
+			if effect_time < 1.22:
+				kitten(Vector2(360,574),235,1,sin(effect_time*13))
+			if shift.chain() == 5:
+				panel(Rect2(90,245,540,65),INK,18,GOLD,3)
+				label_at("Идеальная смена!  ×5",90,289,33,GOLD,540)
+			elif unlocked_theme >= 0:
 				panel(Rect2(81, 249, 558, 62), INK, 18)
 				label_at("Новая тема «%s»" % Campaign.THEMES[unlocked_theme][0], 81, 290, 26, GOLD, 558)
 		else:
@@ -1122,8 +1147,24 @@ func _overlay() -> void:
 			dispatch_effect(cargo, t, Color("#27d8de") if campaign.depot.enabled[Depot.Decor.VAN] else trail, trail)
 			if practice == null and not stamped:
 				express_toast(t)
-		if stamped:
+		if stamped and not shift.finished():
 			cat_jump(t)
+		elif shift.finished():
+			if effect_time < 1.61:
+				return
+			if effect_time >= 2.45:
+				var prizes := PackedStringArray()
+				if new_card:
+					prizes.append(new_card)
+				if new_record_gift:
+					prizes.append("+1 подсказка")
+				if shift.level == 0:
+					prizes.append("Игрушка Скотча")
+				if not prizes.is_empty():
+					panel(Rect2(42,1129,636,96),INK,22,GOLD,3)
+					label_at(" · ".join(prizes),48,1187,26,GOLD,624)
+				return
+			t = (effect_time-1.61)/0.84
 	if gain != 0:
 		var y := 202.0 - 76.0 * sin(t * PI * 0.5)
 		panel(Rect2(430, y - 28, 147, 56), INK, 24, GOLD, 2)
@@ -1296,6 +1337,8 @@ func _floor() -> void:
 	elif (shift.level == 0 and shift.cursor == 0 and shift.board[6] == Shift.Item.SHOES
 			and shift.board[7] == Shift.Item.CUP):
 		hint = "Перетащите обувь с приёмки"
+	if shift.level == 0 and shift.completed == 1 and shift.moves == shift.order_start and not ready_to_send:
+		hint = "Экспресс за 3 хода · Чашку к книге"
 	if practice == null and not shift.trail().is_empty() and advice.is_empty() and not shift.needs_scan() and (landing == NONE or accepted):
 		if shift.trail_ready():
 			hint = "Скотч доволен! Отправляйте заказ"
@@ -1417,6 +1460,8 @@ func _result_links() -> void:
 	var visit := "Развитие склада"
 	if decor != NONE:
 		visit = "%s · %d" % Depot.DECOR[decor]
+	if shift.level == 0:
+		visit = "К Скотчу и на склад"
 	_button(VISIT, visit, true)
 	var daily := "За решение +%d" % Puzzle.WIN
 	if puzzle.best == puzzle.target():
@@ -1451,7 +1496,7 @@ func _results() -> void:
 		title = "Все смены пройдены!"
 	label_at(title, 0, 291, 39, INK, 720)
 	for i in 3:
-		var t := smoothstep(0.0, 0.32, effect_time - i * 0.14) if not cargo.is_empty() else 1.0
+		var t := smoothstep(0.0, 0.32, effect_time - 1.05 - i * 0.14) if not cargo.is_empty() else 1.0
 		var radius := 36 * (0.1 + 0.9 * t + 0.23 * sin(t * PI))
 		star(Vector2(116 + i * 76, 350), radius, Color("#ee9c19") if i < shift.stars() else Color("#d6c6a9"))
 	label_at("Ходы %d/%d · Подсказки %d" % [shift.moves, shift.target_moves(), shift.hints], 311, 341, 24, INK, 354)
@@ -1468,7 +1513,7 @@ func _results() -> void:
 		depot_title = "До уровня «%s» · смен %d" % [Depot.LEVELS[rank_index + 1], Depot.MILESTONES[rank_index + 1] - campaign.cleared]
 	label_at(depot_title, 0, 431, 29, INK, 720)
 	if milestone:
-		var built := smoothstep(0.35,1.15,effect_time) if not cargo.is_empty() else 1.0
+		var built := smoothstep(2.0,2.52,effect_time) if not cargo.is_empty() else 1.0
 		depot_scene(rank_index-1,campaign.depot.enabled,0.42,Vector2(202,549))
 		depot_scene(rank_index,campaign.depot.enabled,0.42,Vector2(518,549))
 		label_at("Было",80,471,24,INK,244)
@@ -1485,7 +1530,7 @@ func _results() -> void:
 		depot_scene(rank_index, campaign.depot.enabled, 0.72, Vector2(360, 568))
 		kitten(Vector2(110, 582), 138, 1 if shift.prints else 0)
 	for i in 3:
-		paw(Vector2(74 + 26 * i, 665), 12, Color("#d47120") if shift.prints & (1 << i) else Color("#bcaf97"))
+		paw(Vector2(74 + 26 * i, 665), 12, Color("#d47120") if (cargo.is_empty() or effect_time >= 1.82 + i*0.08) and shift.prints & (1 << i) else Color("#bcaf97"))
 	panel(Rect2(153, 649, 414, 53), INK, 18)
 	coin(Vector2(194, 675), 17)
 	label_at("+%d за каждый заказ" % (Economy.ORDER_PAY + rank_index), 208, 685, 26, GOLD, 332)
@@ -1501,7 +1546,9 @@ func _results() -> void:
 		var news := ["Видна следующая коробка", "Можно отменить два хода",
 				"Видны две следующие коробки", "Можно отменить три хода"]
 		var note := "Все 300 звёзд собраны!" if campaign.best.count(3) == Campaign.COUNT else "Соберите все 300 звёзд"
-		if shift.level < news.size():
+		if shift.level == 0:
+			note = "В домике вас ждёт игрушка, в альбоме — фото"
+		elif shift.level < news.size():
 			note = news[shift.level]
 		elif not final:
 			note = Shift.LEVELS[shift.level + 1].tip

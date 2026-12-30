@@ -34,9 +34,9 @@ func cat_room() -> void:
 	panel(Rect2(38,498,644,144), Color("#aa6548"), 23)
 	for i in 4:
 		draw_line(Vector2(50,515+i*34),Vector2(670,515+i*34),Color("#8b513e"),3)
-	panel(Rect2(222,357,272,115), INK, 17)
-	label_at("Уголок Скотча",222,402,30,PAPER,272)
-	label_at("%d / 27  ·  Печатей %d" % [depot.gifts.size(),campaign.prints_total()],222,444,23,GOLD,272)
+	panel(Rect2(222,349,272,106), INK, 17)
+	label_at("Уголок Скотча",222,391,30,PAPER,272)
+	label_at("%d / 27  ·  Печатей %d" % [depot.gifts.size(),campaign.prints_total()],222,430,23,GOLD,272)
 	for i in [5,1,2,0,3,4]:
 		var id := depot.wear[i]
 		if id < 0:
@@ -71,7 +71,7 @@ func cat_room() -> void:
 			star(at, 13, GOLD)
 	var age := world_time - visit_time
 	var interacting := age < 3 and depot.wear[group] >= 0
-	var cat := Vector2(335,526)
+	var cat := Vector2(335,548)
 	if interacting and group < 6:
 		cat = cat.lerp(SPOTS[group] - Vector2(0,32), smoothstep(0,0.65,age) * (1-smoothstep(2.35,3,age)))
 		cat.y -= 27 * sin(PI * clampf(age/0.65,0,1))

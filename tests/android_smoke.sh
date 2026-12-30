@@ -39,7 +39,7 @@ until timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; d
 done
 adb shell input keyevent 82
 apk=build/warehouse-preview.apk
-pkg=com.kirill455603.warehouseshift.preview.v15
+pkg=com.kirill455603.warehouseshift.preview.v16
 # Finish display configuration before installing the game. A density change
 # during engine startup can recreate the Android activity.
 adb shell wm size 720x1280
@@ -54,7 +54,7 @@ adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 adb install --no-incremental --no-streaming "$apk"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=15 '
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=16 '
 adb shell am wait-for-broadcast-idle
 
 launch_game() {
@@ -163,7 +163,7 @@ finish_shift() {
     sleep 2
     # Use the nearest empty row for the baseline, the L for the candidate.
     for y in 837 585; do
-        if [[ $pkg == *.v15 && $y == 837 ]]; then
+        if [[ $pkg == *.v16 && $y == 837 ]]; then
             sleep 1
             capture scotch-trail
             receive 234 585
@@ -218,7 +218,7 @@ wait_for_color 113 690 66f2bd
 capture home-start
 adb shell input tap 145 755
 sleep 1
-adb shell input tap 120 944
+adb shell input tap 230 520
 capture home-toy
 adb shell input tap 360 1145
 sleep 1
@@ -288,10 +288,10 @@ capture album
 adb shell input tap 125 381
 capture photo
 adb shell am force-stop "$pkg"
-# Prepare progress, purchases, decor and sound preferences in 0.14.0.
+# Prepare progress, purchases, decor and sound preferences in 0.15.0.
 pkg="$pkg.upgrade"
-adb install --no-incremental --no-streaming "$RUNNER_TEMP/warehouse-0.14.0.apk"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=14 '
+adb install --no-incremental --no-streaming "$RUNNER_TEMP/warehouse-0.15.0.apk"
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=15 '
 adb shell am wait-for-broadcast-idle
 launch_game
 wait_for_color 180 1031 ff8969
@@ -389,7 +389,7 @@ adb shell input tap 520 910
 capture 13-settings
 adb shell am force-stop "$pkg"
 adb install -r --no-incremental --no-streaming "$RUNNER_TEMP/warehouse-upgrade.apk"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=15 '
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=16 '
 adb shell am wait-for-broadcast-idle
 launch_game
 grep -Fq 'Warehouse restored: shift=2 completed=0 cursor=0' "$RUNNER_TEMP/start.log"

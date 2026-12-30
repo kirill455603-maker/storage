@@ -67,6 +67,7 @@ func send() -> bool:
 	var goods := active.order()
 	var moves_used := active.moves-active.order_start
 	var prior := active.print_count()
+	var old_chain := active.best_chain
 	if not active.send():
 		return false
 	economy.refresh(Economy.today())
@@ -74,6 +75,8 @@ func send() -> bool:
 	journal.track(self,6,goods.reduce(func(a,b): return a+b,0))
 	if moves_used == 1:
 		journal.track(self,0)
+	if active.chain() == 5 and old_chain < 5:
+		journal.coupons += 1
 	if active.chain() == 3:
 		journal.track(self,1)
 	if active.print_count() > prior:
