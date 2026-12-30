@@ -105,6 +105,8 @@ func _shift_list() -> void:
 		label_at(str(i + 1), x + 15, y + 48, 28, INK if i < campaign.cleared else color, 54)
 		label_at(g.layout.title, x + 80, y + 47, 26, color)
 		if unlocked:
+			for j in 5:
+				panel(Rect2(x + 24 + j * 55, y + 67, 48, 6), MINT if j < g.best_chain else INK, 3)
 			for j in 3:
 				star(Vector2(x + 46 + j * 48, y + 104), 21, GOLD if j < campaign.best[i] else Color("#54798b"))
 			if g.finished() and campaign.fewest[i] > 0:

@@ -29,6 +29,7 @@ func _run() -> void:
 		depot_rewards, depot_controls, depot_migration, cargo_types,
 		new_mechanics, new_pages, training, audio_controls, warehouse_upgrade,
 		delivery_maps, weekly_rewards, route_saves, route_controls, move_records,
+		express_rules, express_saves, express_controls,
 	]
 	for test in cases:
 		var before := failures
@@ -38,7 +39,7 @@ func _run() -> void:
 		print("PASS " if failures == before else "FAIL ", test.get_method())
 	# The audio thread disposes stopped playbacks on subsequent mix cycles.
 	# Let the main loop process those notifications after the last UI scene is freed.
-	await create_timer(0.35).timeout
+	await create_timer(1.0).timeout
 	print("%d tests, %d checks, %d failures" % [cases.size(), checks, failures])
 	quit(1 if failures else 0)
 
@@ -152,6 +153,7 @@ func full_shift() -> bool:
 			check(g.move(pair[0], pair[1]), "legal turn for order %d" % (index + 1))
 		check(g.send() and g.completed == index + 1, "deliver order %d" % (index + 1))
 	check(g.finished() and g.order().is_empty(), "shift ends after five")
+	check(g.chain() == 5 and g.best_chain == 5, "five express orders on the opening route")
 	check(g.board.count(EMPTY) == Shift.SIZE and g.item_at(IN) == EMPTY and g.reserve == EMPTY,
 			"all inventory accounted for")
 	check(not g.send() and not g.move(IN, 0), "no actions after finish")
@@ -407,6 +409,8 @@ func hint_playthrough() -> bool:
 					return false
 			check(g.suggest().is_empty() and g.send(), "follow hints to delivery")
 		check(g.finished(), "hints complete shift %d" % (i + 1))
+		if i > 0:
+			check(g.chain() == 5, "all express goals reachable in shift %d" % (i + 1))
 	return true
 
 
@@ -449,7 +453,7 @@ func old_save() -> bool:
 	check(copy.restore(JSON.parse_string(JSON.stringify(old))), "migrate from 0.2.0")
 	check(copy.active.completed == 1 and copy.active.reserve == B and copy.active.cursor == 2,
 			"progress after migration")
-	check(copy.snapshot().version == 6, "write new save format")
+	check(copy.snapshot().version == Campaign.VERSION, "write new save format")
 	return true
 
 
@@ -1159,4 +1163,98 @@ func move_records() -> bool:
 	data.economy.erase("cups")
 	check(copy.restore(data) and copy.fewest[0] == game.active.moves, "0.7.0 uses last finished run")
 	check(copy.economy.coins == game.economy.coins and copy.economy.victories() == 0, "no migration payments")
+	return true
+
+
+func express_start(game: Campaign) -> bool:
+	var g := game.active
+	return g.move(IN, 5) and game.send() and g.move(15, 12) and g.move(IN, 14) and game.send()
+
+
+func express_rules() -> bool:
+	var game := Campaign.new()
+	var g := game.active
+	check(not game.choose_theme(1) and not game.choose_theme(-1), "no early theme")
+	if not express_start(game):
+		return false
+	check(g.charged() and g.chain() == 2 and game.express_points() == 2, "earn exchange")
+	check(game.choose_theme(1) and game.economy.coins == 10, "free sunset theme")
+	check(g.move(IN, 0) and g.move(IN, 1) and g.move(IN, 2), "stage three goods")
+	var before := game.snapshot()
+	for pair in [[IN, 0], [1, 1], [1, -1], [HOLD, 1], [0, 5]]:
+		check(not g.can_swap(pair[0], pair[1]), "only distinct occupied floor goods")
+	check(g.move(0, 1) and g.board[0] == B and g.board[1] == S and not g.charged(), "swap in one move")
+	check(not g.move(0, 1) and g.undo() and game.snapshot() == before, "undo restores exchange")
+	check(g.move(0, 1) and g.move(IN, 3) and g.on_pace(), "limit inclusive")
+	check(g.move(3, HOLD) and not g.on_pace() and g.undo() and g.on_pace(), "recover at limit")
+	check(game.send() and g.charged() and g.chain() == 3, "exchange recharges on next order")
+	for i in 4:
+		if not g.move(IN, i):
+			return false
+	check(g.move(0, HOLD) and g.move(HOLD, 0) and not g.on_pace(), "overshoot")
+	check(game.send() and g.chain() == 0 and not g.charged(), "late order still ships")
+	for i in 5:
+		if not g.move(IN, i):
+			return false
+	check(game.send() and g.chain() == 1 and g.best_chain == 3, "rebuild after a miss")
+	g.reset()
+	check(g.chain() == 0 and g.best_chain == 3 and not g.charged(), "replay keeps record only")
+	check(express_start(game) and game.express_points() == 3, "no duplicate theme points")
+	return true
+
+
+func express_saves() -> bool:
+	var game := Campaign.new()
+	var g := game.active
+	if not express_start(game) or not game.choose_theme(1) or not g.move(IN, 0) or not g.move(IN, 1):
+		return false
+	var copy := Campaign.new()
+	check(copy.restore(JSON.parse_string(JSON.stringify(game.snapshot()))) and copy.active.charged(),
+			"resume with charge")
+	check(g.move(1, 0) and copy.restore(JSON.parse_string(JSON.stringify(game.snapshot())))
+			and copy.snapshot() == game.snapshot() and not copy.active.charged(), "spent charge survives restart")
+	for change in [["express", [false]], ["order_start", g.moves + 1], ["swap_used", 1],
+			["express", [true, false]], ["best_chain", 1], ["best_chain", 5], ["express", [1, true]]]:
+		var broken := game.snapshot()
+		broken.shifts[0][change[0]] = change[1]
+		check(not copy.restore(broken) and copy.snapshot() == game.snapshot(), "invalid express state rejected")
+	var old := game.snapshot()
+	old.theme = 5
+	check(not copy.restore(old), "locked theme rejected")
+	old.version = 6
+	old.erase("theme")
+	for key in ["express", "order_start", "swap_used", "best_chain"]:
+		old.shifts[0].erase(key)
+	check(copy.restore(old) and copy.active.board == g.board and copy.active.moves == g.moves
+			and copy.active.order_start == g.moves and copy.express_points() == 0, "0.8.0 resumes mid-order")
+	check(copy.restore(copy.snapshot()) and copy.economy.coins == 10, "migration idempotent")
+	return true
+
+
+func express_controls() -> bool:
+	var v := Main.instantiate()
+	v.campaign.music = false
+	v.campaign.sounds = false
+	v.save_path = ""
+	root.add_child(v)
+	for pair in [[IN, 5], [15, 12], [IN, 14], [IN, 0], [IN, 1]]:
+		touch(v, v.center(pair[0]), true)
+		touch(v, v.center(pair[1]), false)
+		if not v.shift.selected.is_empty():
+			tap(v, v.ACTION)
+	check(v.shift.charged(), "two touch dispatches earn a charge")
+	tap(v, v.EXPRESS_BADGE)
+	tap(v, v.theme_rect(4))
+	check(v.collection and v.campaign.theme == 0, "locked theme ignores taps")
+	tap(v, v.theme_rect(1))
+	tap(v, v.BACK)
+	check(not v.collection and v.campaign.theme == 1, "apply and return")
+	for canceled in [true, false]:
+		touch(v, v.center(0), true)
+		touch(v, v.center(1), false, 0, canceled)
+		check(v.shift.charged() == canceled, "only valid drop uses charge")
+	check(v.exchanged == 0 and v.landing == 1, "animate both directions")
+	tap(v, v.UNDO)
+	check(v.shift.charged() and v.shift.board[0] == S, "touch undo restores charge")
+	v.free()
 	return true

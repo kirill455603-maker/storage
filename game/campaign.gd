@@ -3,7 +3,17 @@ extends RefCounted
 const Shift := preload("res://game/shift.gd")
 const Economy := preload("res://game/economy.gd")
 const Depot := preload("res://game/depot.gd")
-const VERSION := 6
+const VERSION := 7
+# Name, cumulative personal bests required, sky, floor and dispatch trail.
+const THEMES := [
+	["Терминал", 0, Color("#17445a"), Color("#081a2b"), Color("#66f2bd")],
+	["Закат", 2, Color("#a14648"), Color("#2d183b"), Color("#ffb169")],
+	["Полярная ночь", 12, Color("#086d71"), Color("#061437"), Color("#82ffeb")],
+	["Сакура", 35, Color("#813d72"), Color("#261636"), Color("#ffb2da")],
+	["Орбита", 80, Color("#453f99"), Color("#0d1035"), Color("#bfacff")],
+	["Солнечный порт", 150, Color("#955717"), Color("#312123"), Color("#ffe173")],
+]
+var theme := 0
 const OLD_COUNT := 6
 const COUNT := len(Shift.LEVELS)
 
@@ -57,6 +67,20 @@ func send() -> bool:
 		cleared = maxi(cleared, current + 1)
 		best[current] = maxi(best[current], active.stars())
 		_apply_upgrades()
+	return true
+
+
+func express_points() -> int:
+	var total := 0
+	for g in shifts:
+		total += g.best_chain
+	return total
+
+
+func choose_theme(index: int) -> bool:
+	if index < 0 or index >= THEMES.size() or express_points() < THEMES[index][1]:
+		return false
+	theme = index
 	return true
 
 
@@ -122,9 +146,11 @@ func snapshot() -> Dictionary:
 	var states := []
 	for i in mini(cleared + 1, COUNT):
 		var g := shifts[i]
-		states.append({"sealed": g.sealed, "scanned": g.scanned, "moves": g.moves, "hints": g.hints, "completed": g.completed, "cursor": g.cursor,
+		states.append({"order_start": g.order_start, "express": g.express.duplicate(),
+				"best_chain": g.best_chain, "swap_used": g.swap_used,
+				"sealed": g.sealed, "scanned": g.scanned, "moves": g.moves, "hints": g.hints, "completed": g.completed, "cursor": g.cursor,
 				"reserve": g.reserve, "board": g.board.duplicate()})
-	return {"version": VERSION, "music": music, "sounds": sounds, "trained": trained,
+	return {"version": VERSION, "theme": theme, "music": music, "sounds": sounds, "trained": trained,
 			 "depot": depot.snapshot(), "economy": economy.snapshot(), "gold_theme": gold_theme, "best": best.duplicate(), "fewest": fewest.duplicate(), "current": current, "cleared": cleared, "shifts": states}
 
 
@@ -134,7 +160,7 @@ static func _integer(value: Variant, low: int, high: int) -> bool:
 			and value <= high and int(value) == value)
 
 
-static func _read_shift(g: Shift, data: Variant) -> bool:
+static func _read_shift(g: Shift, data: Variant, version := 6) -> bool:
 	if not data is Dictionary or not data.get("board") is Array:
 		return false
 	if not _integer(data.get("moves", 0), 0, 1000000000) or not _integer(data.get("hints", 0), 0, 1000000000):
@@ -179,15 +205,42 @@ static func _read_shift(g: Shift, data: Variant) -> bool:
 		return false
 	if occupied + g.layout.blocked.size() >= Shift.SIZE and data.reserve != Shift.EMPTY:
 		return false
+	if version < 7:
+		# Older saves did not track moves per order. Start a fresh allowance
+		# on the current order without awarding points for earlier deliveries.
+		data = data.duplicate()
+		data.express = []
+		data.express.resize(int(data.completed))
+		data.express.fill(false)
+		data.order_start = int(data.get("moves", data.cursor)) if data.completed > 0 else 0
+		data.best_chain = 0
+		data.swap_used = false
+	if not data.get("express") is Array or data.express.size() != data.completed:
+		return false
+	if not _integer(data.get("order_start"), 0, int(data.get("moves", data.cursor))):
+		return false
+	if not _integer(data.get("best_chain"), 0, g.layout.orders.size()) or not data.get("swap_used") is bool:
+		return false
+	var streak := 0
+	for hit in data.express:
+		if not hit is bool:
+			return false
+		streak = streak + 1 if hit else 0
+		if streak > data.best_chain:
+			return false
 	g.restore(data)
-	return true
+	if g.completed == 0 and g.order_start != 0:
+		return false
+	if g.finished() and g.order_start != g.moves:
+		return false
+	return not g.swap_used or (not g.finished() and streak >= 2 and g.moves > g.order_start)
 
 
 func restore(data: Variant) -> bool:
 	if not data is Dictionary or not _integer(data.get("version"), 1, VERSION):
 		return false
 	var old := int(data.version) < 3
-	var saved_count: int = [0, OLD_COUNT, OLD_COUNT, 16, 24, 34, COUNT][int(data.version)]
+	var saved_count: int = [0, OLD_COUNT, OLD_COUNT, 16, 24, 34, 34, COUNT][int(data.version)]
 	for key in ["music", "sounds", "trained"]:
 		if not data.get(key, true) is bool:
 			return false
@@ -215,17 +268,18 @@ func restore(data: Variant) -> bool:
 			return false
 		records.append(int(record))
 	var minima: Array[int] = []
-	if data.version == VERSION and (not data.get("fewest") is Array or data.fewest.size() != COUNT):
+	if data.version >= 6 and (not data.get("fewest") is Array or data.fewest.size() != COUNT):
 		return false
 	var loaded: Array[Shift] = []
+	var points := 0
 	for i in COUNT:
 		var g := Shift.new(i)
-		if i < unlocked and not _read_shift(g, data.shifts[i]):
+		if i < unlocked and not _read_shift(g, data.shifts[i], int(data.version)):
 			return false
 		if g.finished() and i >= data.cleared:
 			return false
 		var minimum := g.moves if g.finished() else 0
-		if data.version == VERSION:
+		if data.version >= 6:
 			if not _integer(data.fewest[i], 0, 1000000000):
 				return false
 			minimum = int(data.fewest[i])
@@ -234,7 +288,14 @@ func restore(data: Variant) -> bool:
 			if g.finished() and g.moves > 0 and (minimum == 0 or minimum > g.moves):
 				return false
 		minima.append(minimum)
+		if i >= data.cleared and g.best_chain > g.completed:
+			return false
+		points += g.best_chain
 		loaded.append(g)
+	var selected_theme = data.get("theme") if data.version >= 7 else 0
+	if not _integer(selected_theme, 0, THEMES.size() - 1) or points < THEMES[int(selected_theme)][1]:
+		return false
+	theme = int(selected_theme)
 	music = data.get("music", true)
 	sounds = data.get("sounds", true)
 	trained = data.get("trained", true)

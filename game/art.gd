@@ -173,9 +173,9 @@ func coin(pos: Vector2, radius: float) -> void:
 	star(pos, radius * 0.63, Color("#fff4b6"))
 
 
-func background(gold_theme: bool) -> void:
-	var top := Color("#572f40") if gold_theme else Color("#17445a")
-	var bottom := Color("#251a30") if gold_theme else Color("#081a2b")
+func background(gold_theme: bool, theme: Array) -> void:
+	var top := Color("#572f40") if gold_theme else Color(theme[2])
+	var bottom := Color("#251a30") if gold_theme else Color(theme[3])
 	for i in 48:
 		var h := size.y / 48.0
 		draw_rect(Rect2(0, i * h, size.x, h + 1), top.lerp(bottom, i / 47.0))
@@ -185,7 +185,7 @@ func background(gold_theme: bool) -> void:
 			draw_circle(Vector2(x, y), 3, Color(1, 1, 1, 0.12))
 
 
-func dispatch_effect(cargo: Array, t: float, paint := MINT) -> void:
+func dispatch_effect(cargo: Array, t: float, paint := MINT, streak_color := MINT) -> void:
 	# Boxes lift off in sequence, converge at the truck, then leave the dock.
 	var stop := Vector2(360 + 500 * pow(maxf(0, (t - 0.62) / 0.38), 2), 636)
 	for i in cargo.size():
@@ -202,11 +202,11 @@ func dispatch_effect(cargo: Array, t: float, paint := MINT) -> void:
 	if t > 0.34:
 		for i in 7:
 			var trail := stop + Vector2(-76 - fmod(i * 43 + t * 215, 210.0), i * 10 - 30)
-			draw_line(trail, trail + Vector2(36, 0), Color(0.62, 1, 0.91, 0.32), 4, true)
+			draw_line(trail, trail + Vector2(36, 0), Color(streak_color, 0.42), 4, true)
 		for i in 3:
 			var p := stop + Vector2(-60, i * 13 - 15)
-			draw_line(p, p - Vector2(40 + i * 9, 0), MINT, 5, true)
-		panel(Rect2(stop - Vector2(56, 42), Vector2(112, 84)), INK, 25, MINT, 3)
+			draw_line(p, p - Vector2(40 + i * 9, 0), streak_color, 5, true)
+		panel(Rect2(stop - Vector2(56, 42), Vector2(112, 84)), INK, 25, streak_color, 3)
 		truck(stop, paint, INK)
 
 

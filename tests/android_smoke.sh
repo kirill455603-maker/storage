@@ -39,7 +39,7 @@ until timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; d
 done
 adb shell input keyevent 82
 apk=build/warehouse-preview.apk
-pkg=com.kirill455603.warehouseshift.preview.v8
+pkg=com.kirill455603.warehouseshift.preview.v9
 # Finish display configuration before installing the game. A density change
 # during engine startup can recreate the Android activity.
 adb shell wm size 720x1280
@@ -50,8 +50,8 @@ adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
-adb install --no-incremental --no-streaming "$RUNNER_TEMP/warehouse-0.7.0.apk"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=7 '
+adb install --no-incremental --no-streaming "$RUNNER_TEMP/warehouse-0.8.0.apk"
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=8 '
 adb shell am wait-for-broadcast-idle
 
 launch_game() {
@@ -129,7 +129,7 @@ PYTHON
 launch_game
 sleep 3
 wait_for_color 180 1031 ff8969
-# The 0.7.0 baseline starts with practice on a clean device.
+# The 0.8.0 baseline starts with practice on a clean device.
 adb shell input tap 507 58
 wait_for_color 180 1031 ff8969
 sleep 1
@@ -146,7 +146,7 @@ grep -Fq 'Warehouse restored: shift=1 completed=1 cursor=1' "$RUNNER_TEMP/start.
 adb shell am force-stop "$pkg"
 # Require a real package replacement. Never clear or reinstall after a failure.
 adb install -r --no-incremental --no-streaming "$apk"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=8 '
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=9 '
 adb shell am wait-for-broadcast-idle
 launch_game
 grep -Fq 'Warehouse restored: shift=1 completed=1 cursor=1' "$RUNNER_TEMP/start.log"
@@ -172,6 +172,15 @@ for y in 459 585; do
     for x in 108 234 360 486; do
         receive "$x" "$y"
     done
+    if [[ $y == 585 ]]; then
+        # The two on-target orders after migration enable a one-move swap.
+        wait_for_color 108 585 ffd45e
+        adb shell input swipe 108 585 234 585 550
+        wait_for_color 108 585 61ccf7
+        capture express-swap
+        adb shell input tap 590 1193
+        wait_for_color 108 585 ffd45e
+    fi
     dispatch
 done
 for x in 108 234 360 486 612; do
@@ -179,6 +188,13 @@ for x in 108 234 360 486 612; do
 done
 dispatch
 capture 03-result
+adb shell input tap 355 190
+wait_for_color 360 1145 66f2bd
+adb shell input tap 512 572
+wait_for_color 429 567 ffb169
+capture express-themes
+adb shell input tap 360 1145
+wait_for_color 215 785 66f2bd
 adb shell input tap 185 60
 capture 04-shifts
 adb shell input tap 222 175
@@ -195,6 +211,7 @@ fi
 adb shell am force-stop "$pkg"
 launch_game
 grep -Fq 'Warehouse restored: shift=1 completed=5 cursor=15' "$RUNNER_TEMP/start.log"
+grep -Fq 'Warehouse express: points=4 theme=1 chain=4 used=0' "$RUNNER_TEMP/start.log"
 # 5 orders × 5 + 20 first win + 15 daily reward - 45 for extra undo.
 grep -Fq 'Warehouse wallet: coins=15 history=1 claimed=1' "$RUNNER_TEMP/start.log"
 

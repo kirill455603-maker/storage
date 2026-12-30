@@ -262,6 +262,24 @@ const ROUTES := [
 	[12, 7, 8, 13, 11, 6, 1, 2, 3, 16, 17, 18],
 ]
 
+# Per-order targets, checked against a complete legal route in hint_playthrough.
+# These measure moves since dispatch, independent of the shift's star target.
+const EXPRESS := [
+	[2, 3, 5, 5, 6], [6, 7, 5, 8, 4], [8, 5, 7, 5, 7], [8, 8, 5, 6, 6],
+	[8, 5, 7, 6, 9], [6, 8, 8, 10, 7], [6, 6, 9, 8, 7], [9, 6, 10, 6, 9],
+	[9, 7, 10, 11, 8], [11, 11, 10, 15, 8], [7, 7, 8, 9, 12], [9, 9, 8, 8, 10],
+	[10, 12, 9, 13, 9], [9, 10, 15, 12, 11], [13, 14, 17, 12, 10], [15, 10, 14, 16, 14],
+	[8, 15, 10, 11, 13], [8, 13, 16, 17, 14], [9, 14, 14, 16, 13], [12, 14, 16, 22, 18],
+	[11, 16, 17, 21, 11], [14, 17, 18, 16, 15], [14, 17, 20, 16, 16], [14, 21, 17, 20, 13],
+	[14, 20, 21, 17, 18], [17, 22, 20, 24, 18], [13, 20, 19, 16, 14], [12, 22, 22, 20, 18],
+	[16, 20, 28, 22, 22], [18, 25, 29, 26, 32], [15, 19, 19, 24, 18], [20, 24, 30, 34, 23],
+	[22, 31, 29, 33, 26], [17, 31, 26, 28, 25],
+]
+
+var order_start := 0
+var express: Array[bool] = []
+var best_chain := 0
+var swap_used := false
 var moves := 0
 var hints := 0
 var history: Array[Dictionary] = []
@@ -287,6 +305,9 @@ func _init(index := 0) -> void:
 
 
 func reset() -> void:
+	express.clear()
+	order_start = 0
+	swap_used = false
 	sealed = false
 	scanned = false
 	moves = 0
@@ -310,6 +331,10 @@ func restore(data: Dictionary) -> void:
 	moves = int(data.get("moves", data.cursor))
 	hints = int(data.get("hints", 0))
 	completed = int(data.completed)
+	order_start = data.order_start
+	express.assign(data.express)
+	best_chain = data.best_chain
+	swap_used = data.swap_used
 	cursor = int(data.cursor)
 	reserve = int(data.reserve)
 	for i in SIZE:
@@ -340,18 +365,45 @@ func intake_full() -> bool:
 
 
 func can_move(source: int, target: int) -> bool:
-	return (not finished() and item_at(source) != EMPTY
+	return can_swap(source, target) or (not finished() and item_at(source) != EMPTY
 			and target not in layout.blocked
 			and (source != INTAKE or not intake_full())
 			and (target == RESERVE or (target >= 0 and target < SIZE))
 			and item_at(target) == EMPTY)
 
 
+func express_limit() -> int:
+	return 0 if finished() else EXPRESS[level][completed]
+
+
+func on_pace() -> bool:
+	return not finished() and moves - order_start <= express_limit()
+
+
+func chain() -> int:
+	var count := 0
+	for i in range(express.size() - 1, -1, -1):
+		if not express[i]:
+			break
+		count += 1
+	return count
+
+
+func charged() -> bool:
+	return not finished() and chain() >= 2 and not swap_used
+
+
+func can_swap(a: int, b: int) -> bool:
+	return charged() and a >= 0 and a < SIZE and b >= 0 and b < SIZE \
+			and board[a] != EMPTY and board[b] != EMPTY and board[a] != board[b]
+
+
 func move(source: int, target: int) -> bool:
 	# Commit only on drop. A cancelled drag does not change the queue or board.
 	if not can_move(source, target):
 		return false
-	history.append({"board": board.duplicate(), "reserve": reserve, "cursor": cursor, "scanned": scanned, "sealed": sealed})
+	history.append({"board": board.duplicate(), "reserve": reserve, "cursor": cursor,
+			"scanned": scanned, "sealed": sealed, "swap_used": swap_used})
 	if history.size() > undo_limit:
 		history.pop_front()
 	moves += 1
@@ -361,7 +413,10 @@ func move(source: int, target: int) -> bool:
 	elif source == RESERVE:
 		reserve = EMPTY
 	else:
-		board[source] = EMPTY
+		# A charged board-to-board transfer exchanges both goods in one move.
+		if item_at(target) != EMPTY:
+			swap_used = true
+		board[source] = item_at(target)
 	if target == RESERVE:
 		reserve = item
 	else:
@@ -390,6 +445,10 @@ func send() -> bool:
 		board[slot] = EMPTY
 	sealed = false
 	scanned = false
+	express.append(on_pace())
+	best_chain = maxi(best_chain, chain())
+	order_start = moves
+	swap_used = false
 	completed += 1
 	_refresh_selection()
 	return true
@@ -403,6 +462,7 @@ func undo() -> bool:
 	reserve = last.reserve
 	cursor = last.cursor
 	sealed = last.sealed
+	swap_used = last.swap_used
 	scanned = last.scanned
 	moves -= 1
 	_refresh_selection()
@@ -554,6 +614,12 @@ func suggest() -> Array[int]:
 			if not _matching(trial).is_empty():
 				return [INTAKE, slot]
 			trial[slot] = EMPTY
+	# Collect missing goods before sorting the platform. Otherwise each
+	# intake can undo the placement of up to four correctly sorted crates.
+	if layout.has("rotor") and not intake_full() and item_at(INTAKE) != EMPTY:
+		for kind in order().size():
+			if board.count(kind) + int(reserve == kind) < order()[kind]:
+				return [INTAKE, _free_except(EMPTY)]
 	var path := route()
 	if level == 0 and completed == 1:
 		path = [12, 13, 14]
