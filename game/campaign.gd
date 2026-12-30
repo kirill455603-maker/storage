@@ -67,12 +67,16 @@ func select(index: int) -> bool:
 func send() -> bool:
 	var goods := active.order()
 	var moves_used := active.moves-active.order_start
+	var opening := current==0 and active.completed==4 and cleared==0
 	var prior := active.print_count()
 	var old_chain := active.best_chain
 	if not active.send():
 		return false
 	economy.refresh(Economy.today())
 	last_gain = economy.deliver(goods, active.finished(), current == cleared)
+	if opening and 9 not in depot.gifts:
+		depot.gifts.append(9)
+		depot.wear[3] = 9
 	journal.track(self,6,goods.reduce(func(a,b): return a+b,0))
 	if moves_used == 1:
 		journal.track(self,0)

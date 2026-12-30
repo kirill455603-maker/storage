@@ -85,7 +85,7 @@ func restore(data: Variant) -> bool:
 
 const GROUPS := ["Лежанка", "Домик", "Когтеточка", "Игрушка", "Миска", "Коврик", "Кепка", "Ошейник", "Костюм"]
 const STYLES := ["Мята", "Мандарин", "Звёздная ночь"]
-const PRICES := [15, 55, 120]
+const PRICES := [15, 95, 490]
 const STAMPS := [0, 3, 12]
 var gifts: Array[int] = []
 var wear: Array[int] = empty_slots()

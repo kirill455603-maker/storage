@@ -29,7 +29,7 @@ func _run() -> void:
 		depot_rewards, depot_controls, depot_migration, cargo_types,
 		new_mechanics, new_pages, training, audio_controls, warehouse_upgrade,
 		delivery_maps, weekly_rewards, route_saves, route_controls, move_records,
-		express_rules, express_saves, express_controls, scotch_trails, scotch_album, cat_and_drag, home_shop, mischief_test, journal_test, celebration_test, mixer_test,
+		express_rules, express_saves, express_controls, scotch_trails, scotch_album, cat_and_drag, home_shop, mischief_test, journal_test, celebration_test, mixer_test, balance_model,
 	]
 	for test in cases:
 		var before := failures
@@ -1417,7 +1417,7 @@ func home_shop() -> bool:
 	check(wallet.coins == 30 and d.wear[3] == 9, "free re-equip")
 	tap(v,v.BACK)
 	check(not v.home and v.choosing, "back to depot")
-	wallet.coins = 2000
+	wallet.coins = 6000
 	check(not d.furnish(2,wallet,11), "rare needs stamps")
 	for i in 27:
 		check(d.furnish(i,wallet,12), "all variants")
@@ -1557,4 +1557,49 @@ func mixer_test() -> bool:
 		v.sound.transition(i)
 		check(v.sound.music.stream.loop and v.sound.music.stream.get_length()>15 and v.sound.scene==i,"switch original loop")
 	v.free()
+	return true
+
+
+func balance_model() -> bool:
+	# Two offline profiles. Ignore medals, ads, calendar and all additional income.
+	var base := 0
+	var game := Campaign.new()
+	var shopper := Campaign.new()
+	var total_spent := 0
+	var last_buy := 0
+	var gap := 0
+	var receipts := []
+	for i in 100:
+		if not game.select(i):
+			return false
+		for j in 5:
+			if not arrange(game.active,true) or not game.send():
+				return false
+			base += game.last_gain
+			shopper.economy.coins += game.last_gain
+		if i == 0:
+			check(game.depot.gifts.has(9) and game.rank()==1 and base==45, "garage, toy, journal")
+			shopper.depot.gifts.append(9)
+		var before := shopper.economy.coins
+		for k in 4:
+			shopper.buy(k)
+		for k in 4:
+			if not shopper.depot.owned[k]:
+				shopper.depot.decorate(k,shopper.economy)
+		for tier in 3:
+			for group in 9:
+				var id := group*3+tier
+				if id not in shopper.depot.gifts:
+					shopper.depot.furnish(id,shopper.economy,game.prints_total())
+		if before != shopper.economy.coins:
+			gap = maxi(gap,i+1-last_buy)
+			last_buy = i+1
+			total_spent += before-shopper.economy.coins
+		if (i+1)%10==0:
+			receipts.append([i+1,base,total_spent,shopper.economy.coins])
+		check(shopper.economy.coins>=0 and game.cleared==i+1, "can progress without spending")
+	print("BALANCE ",receipts," longest gap ",gap," last purchase ",last_buy)
+	check(game.cleared==100 and base==7035,"100 shifts without purchases")
+	check(shopper.economy.owned.count(true)==4 and shopper.depot.owned.count(true)==4 and shopper.depot.gifts.size()==27,"all upgrades affordable")
+	check(gap<=8 and last_buy>=75 and last_buy<=100,"regular upgrades")
 	return true

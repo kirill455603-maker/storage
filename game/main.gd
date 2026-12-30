@@ -713,9 +713,6 @@ func _activate(action: int) -> void:
 					for k in 9:
 						if shift.level == k*10:
 							new_card = "Фото «%s»" % Journal.CARDS[3][k]
-				if shift.finished() and shift.level==0 and 9 not in campaign.depot.gifts:
-					campaign.depot.gifts.append(9)
-					campaign.depot.wear[3] = 9
 				stamped = shift.prints != before
 				if shift.finished() and campaign.previous_record > shift.moves:
 					react(1, "У нас новый рекорд!", true)
