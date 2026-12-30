@@ -1,4 +1,4 @@
-extends "res://game/home_view.gd"
+extends "res://game/mischief.gd"
 const NAMES := ["Обувь", "Посуда", "Книги", "Техника", "Цветы", "Подарки"]
 const SLOT := 126
 const FIRST := Vector2(108, 459)
@@ -38,12 +38,12 @@ var rotating := false
 var exchanged := -1
 var dropped := -1
 var accepted := false
-enum Action { HAPTICS = 200, GUIDE = 0, MENU, SEND, NEXT, AGAIN, HINT, UNDO, BONUS,
+enum Action { HAPTICS = 350, GUIDE = 0, MENU, SEND, NEXT, AGAIN, HINT, UNDO, BONUS,
 	WALLET, MUSIC, SOUNDS, TRAIN, SKIP, PAIR_HINT, PAIR_RESET,
 	TODAY, WEEK, ROUTE_HINT, ROUTE_UNDO, ROUTE_RESET,
-	VISIT = 137, DAILY_LINK, CUP_LINK, CAT_BOOK, PET_CAT, INK_PICK,
+	VISIT = 207, DAILY_LINK, CUP_LINK, CAT_BOOK, PET_CAT, INK_PICK,
 	TAB = 20, RACE = 26, CLAIM = 30, BUY = 40, SECTION = 50, DECOR = 60,
-	MEDAL = 70, BOOK = 80, PAGE = 82, PICK = 90, EXPRESS = 130, THEME = 131 }
+	MEDAL = 70, BOOK = 80, PAGE = 82, PICK = 100, EXPRESS = 200, THEME = 201 }
 const NONE := -1
 const MOUSE := -2
 
@@ -194,6 +194,10 @@ func _animate_space() -> void:
 	ambient.wait_time = 0.45 if idle > 22 else 0.08
 	if source != NONE:
 		tilt *= 0.48
+	if playing and world_time >= deadline:
+		playing = false
+		react(0,"Вернёмся к заказу",true)
+		_cancel()
 	if home or (choosing and tab == Tab.DEPOT) or album or (not choosing and not collection and not helping):
 		queue_redraw()
 
@@ -239,17 +243,28 @@ func slot_at(pos: Vector2) -> int:
 
 
 func _action_at(pos: Vector2) -> int:
+	if playing:
+		if EXIT_GAME.has_point(pos):
+			return 401
+		if mode == 0 and Rect2(204,319,312,62).has_point(pos):
+			return 402
+		for i in 16:
+			if cell(i).has_point(pos):
+				return 410+i
+		return NONE
+	if not choosing and not helping and not album and not collection and invitation() and INVITE.has_point(pos):
+		return 400
 	if home:
 		if BACK.has_point(pos):
-			return 210
+			return 310
 		if ROOM.has_point(pos):
-			return 211
+			return 311
 		for i in 9:
 			if category(i).has_point(pos):
-				return 220+i
+				return 320+i
 		for i in 3:
 			if offer(i).has_point(pos):
-				return 230+i
+				return 330+i
 		return NONE
 	if album:
 		if BACK.has_point(pos):
@@ -318,7 +333,7 @@ func _action_at(pos: Vector2) -> int:
 				return Action.PAIR_RESET
 		elif tab == Tab.DEPOT:
 			if section != Section.MEDALS and HOME_DOOR.has_point(pos):
-				return 210
+				return 310
 			for i in Section.size():
 				if section_rect(i).has_point(pos):
 					return Action.SECTION + i
@@ -392,25 +407,44 @@ func _activate(action: int) -> void:
 		pair_hint.clear()
 	if action != Action.HINT:
 		advice.clear()
-	if action >= 210:
+	if action >= 400:
+		if action == 400:
+			start_game()
+		elif action == 401:
+			playing = false
+		elif action == 402:
+			opened.clear()
+			notice = ""
+		elif pick_cell(action-410):
+			playing = false
+			if shift.level not in campaign.helped:
+				campaign.helped.append(shift.level)
+				campaign.economy.coins += 20
+				_save()
+				_effect(1.3,20)
+				react(1,"Спасибо за помощь!",true)
+				return
+		sound.play("tap")
+		return
+	if action >= 310 and action < 350:
 		feedback = ""
-		if action == 210:
+		if action == 310:
 			home = not home
-		elif action == 211:
+		elif action == 311:
 			visit_time = world_time
 			if campaign.depot.wear[group] < 0:
 				feedback = "Выберите подарок для Скотча"
 			sound.play("meow")
 			return
-		elif action >= 230:
-			if shop_action(group*3+action-230):
+		elif action >= 330:
+			if shop_action(group*3+action-330):
 				_save()
 				sound.play("meow")
 			else:
 				sound.play("return")
 			return
 		else:
-			group = action-220
+			group = action-320
 			visit_time = world_time
 		sound.play("tap")
 		return
@@ -727,7 +761,7 @@ func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 			pair_hint.clear()
 		elif pressed_action == NONE:
 			var slot := slot_at(pos)
-			if home or album or collection or helping or choosing or shift.finished() or shift.item_at(slot) == Shift.EMPTY:
+			if playing or home or album or collection or helping or choosing or shift.finished() or shift.item_at(slot) == Shift.EMPTY:
 				return
 			if practice != null and slot != LESSON[step][0]:
 				return
@@ -796,6 +830,9 @@ func _draw() -> void:
 	background(campaign.gold_theme and campaign.theme == 0, Campaign.THEMES[campaign.theme])
 	# Keep the play area centered on taller phones and wider tablets.
 	draw_set_transform(origin())
+	if playing:
+		mischief_view()
+		return
 	if album:
 		cat_album(minf(1, effect_time / 0.82) if petting else 0.0)
 		_button(BACK, "Вернуться", true)
@@ -1118,6 +1155,10 @@ func _ticket() -> void:
 		left += part
 	if _first_order():
 		label_at("Собирайте заказы без таймера", 0, 306, 25, INK, 720)
+	elif invitation():
+		panel(INVITE, INK, 18)
+		paw(Vector2(88,296),16,GOLD)
+		label_at("Помочь Скотчу  ·  40 сек.  ·  +20 монет",112,305,24,GOLD,528)
 	elif practice == null:
 		next_ticket()
 	else:
@@ -1394,7 +1435,7 @@ func _results() -> void:
 	else:
 		var news := ["Видна следующая коробка", "Можно отменить два хода",
 				"Видны две следующие коробки", "Можно отменить три хода"]
-		var note := "Все 102 звезды собраны!" if campaign.best.count(3) == Campaign.COUNT else "Соберите все 102 звезды"
+		var note := "Все 300 звёзд собраны!" if campaign.best.count(3) == Campaign.COUNT else "Соберите все 300 звёзд"
 		if shift.level < news.size():
 			note = news[shift.level]
 		elif not final:

@@ -3,7 +3,7 @@ extends RefCounted
 const Shift := preload("res://game/shift.gd")
 const Economy := preload("res://game/economy.gd")
 const Depot := preload("res://game/depot.gd")
-const VERSION := 8
+const VERSION := 9
 const INKS := [
 	["Мандарин", 0, Color("#ffad55")], ["Мята", 1, Color("#68ffdc")],
 	["Малина", 3, Color("#ff85ac")], ["Лаванда", 9, Color("#cda7ff")],
@@ -11,6 +11,7 @@ const INKS := [
 	["Северное сияние", 90, Color("#aafa8a")], ["Радуга", 102, Color.WHITE],
 ]
 var ink := 0
+var helped: Array[int] = []
 # Name, cumulative personal bests required, sky, floor and dispatch trail.
 const THEMES := [
 	["Терминал", 0, Color("#17445a"), Color("#081a2b"), Color("#66f2bd")],
@@ -22,7 +23,7 @@ const THEMES := [
 ]
 var theme := 0
 const OLD_COUNT := 6
-const COUNT := len(Shift.LEVELS)
+const COUNT := 100
 
 var depot := Depot.new()
 var music := true
@@ -165,7 +166,7 @@ func snapshot() -> Dictionary:
 				"best_chain": g.best_chain, "swap_used": g.swap_used,
 				"sealed": g.sealed, "scanned": g.scanned, "moves": g.moves, "hints": g.hints, "completed": g.completed, "cursor": g.cursor,
 				"reserve": g.reserve, "board": g.board.duplicate()})
-	return {"haptics": haptics, "ink": ink, "version": VERSION, "theme": theme, "music": music, "sounds": sounds, "trained": trained,
+	return {"helped": helped.duplicate(), "haptics": haptics, "ink": ink, "version": VERSION, "theme": theme, "music": music, "sounds": sounds, "trained": trained,
 			 "depot": depot.snapshot(), "economy": economy.snapshot(), "gold_theme": gold_theme, "best": best.duplicate(), "fewest": fewest.duplicate(), "current": current, "cleared": cleared, "shifts": states}
 
 
@@ -263,7 +264,7 @@ func restore(data: Variant) -> bool:
 	if not data is Dictionary or not _integer(data.get("version"), 1, VERSION):
 		return false
 	var old := int(data.version) < 3
-	var saved_count: int = [0, OLD_COUNT, OLD_COUNT, 16, 24, 34, 34, 34, COUNT][int(data.version)]
+	var saved_count: int = [0, OLD_COUNT, OLD_COUNT, 16, 24, 34, 34, 34, 34, COUNT][int(data.version)]
 	for key in ["music", "sounds", "trained", "haptics"]:
 		if not data.get(key, true) is bool:
 			return false
@@ -291,7 +292,7 @@ func restore(data: Variant) -> bool:
 			return false
 		records.append(int(record))
 	var minima: Array[int] = []
-	if data.version >= 6 and (not data.get("fewest") is Array or data.fewest.size() != COUNT):
+	if data.version >= 6 and (not data.get("fewest") is Array or data.fewest.size() != saved_count):
 		return false
 	var loaded: Array[Shift] = []
 	var points := 0
@@ -302,7 +303,7 @@ func restore(data: Variant) -> bool:
 		if g.finished() and i >= data.cleared:
 			return false
 		var minimum := g.moves if g.finished() else 0
-		if data.version >= 6:
+		if data.version >= 6 and i < saved_count:
 			if not _integer(data.fewest[i], 0, 1000000000):
 				return false
 			minimum = int(data.fewest[i])
@@ -326,6 +327,15 @@ func restore(data: Variant) -> bool:
 		total += g.print_count()
 	if not _integer(chosen, 0, INKS.size() - 1) or total < INKS[int(chosen)][1]:
 		return false
+	var wins = data.get("helped", [])
+	if not wins is Array or wins.size() > COUNT:
+		return false
+	var checked: Array[int] = []
+	for win in wins:
+		if not _integer(win,2,mini(data.cleared,COUNT-1)) or int(win) in checked:
+			return false
+		checked.append(int(win))
+	helped = checked
 	ink = int(chosen)
 	theme = int(selected_theme)
 	music = data.get("music", true)

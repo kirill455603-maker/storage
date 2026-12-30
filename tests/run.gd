@@ -29,7 +29,7 @@ func _run() -> void:
 		depot_rewards, depot_controls, depot_migration, cargo_types,
 		new_mechanics, new_pages, training, audio_controls, warehouse_upgrade,
 		delivery_maps, weekly_rewards, route_saves, route_controls, move_records,
-		express_rules, express_saves, express_controls, scotch_trails, scotch_album, cat_and_drag, home_shop,
+		express_rules, express_saves, express_controls, scotch_trails, scotch_album, cat_and_drag, home_shop, mischief_test,
 	]
 	for test in cases:
 		var before := failures
@@ -255,13 +255,13 @@ func arrange(g: Shift, follow := false) -> bool:
 
 func campaign_playthrough() -> bool:
 	var game := Campaign.new()
-	check(Campaign.COUNT == 34 and not game.select(-1), "thirty-four shifts")
+	check(Campaign.COUNT == 100 and not game.select(-1), "one hundred shifts")
 	var last_total := 0
 	for index in Campaign.COUNT:
 		check(game.select(index) and not game.select(index + 1), "sequential access")
 		var g := game.active
 		var total: int = g.layout.start.size() + g.layout.queue.size()
-		check(total > last_total and g.layout.blocked.size() <= 5, "difficulty increases")
+		check((total > last_total if index < 34 else total >= 35 and total <= 60) and g.layout.blocked.size() <= 5, "difficulty increases")
 		last_total = total
 		for blocked in g.layout.blocked:
 			check(not g.move(IN, blocked) and g.cursor == 0, "barrier rejects intake")
@@ -285,7 +285,7 @@ func campaign_playthrough() -> bool:
 				"no leftovers")
 	check(game.select(0), "replay")
 	game.active.reset()
-	check(game.cleared == 34 and game.select(33) and game.active.finished(), "keep unlocks")
+	check(game.cleared == 100 and game.select(33) and game.active.finished(), "keep unlocks")
 	return true
 
 
@@ -930,12 +930,13 @@ func new_pages() -> bool:
 	root.add_child(v)
 	tap(v, v.MENU)
 	tap(v, v.page_rect(4))
-	check(v.page == 4 and v.page_count() == 5, "fifth page")
+	check(v.page == 4 and v.page_count() == 13, "fifth page")
 	v.campaign.cleared = Campaign.COUNT
-	tap(v, v.row_rect(34))
+	v.page = 12
+	tap(v, v.row_rect(100))
 	check(v.choosing, "unused tile ignored")
-	tap(v, v.row_rect(33))
-	check(not v.choosing and v.shift.level == 33, "select final shift")
+	tap(v, v.row_rect(99))
+	check(not v.choosing and v.shift.level == 99, "select final shift")
 	v.free()
 	return true
 
@@ -1188,6 +1189,7 @@ func move_records() -> bool:
 	check(copy.restore(game.snapshot()) and copy.fewest == game.fewest, "records persist")
 	var data := game.snapshot()
 	data.version = 5
+	data.best.resize(34)
 	data.erase("fewest")
 	data.economy.erase("routes")
 	data.economy.erase("cups")
@@ -1252,6 +1254,8 @@ func express_saves() -> bool:
 	old.theme = 5
 	check(not copy.restore(old), "locked theme rejected")
 	old.version = 6
+	old.best.resize(34)
+	old.fewest.resize(34)
 	old.erase("theme")
 	for key in ["express", "order_start", "swap_used", "best_chain"]:
 		old.shifts[0].erase(key)
@@ -1312,14 +1316,18 @@ func scotch_trails() -> bool:
 				check(copy.restore(game.snapshot()) and copy.active.trail_ready(), "keep last landing")
 			check(game.send(), "dispatch paw")
 		check(g.prints == 7, "three unique prints")
-	check(game.prints_total() == 102, "complete album")
+	check(game.prints_total() == 300, "complete album")
 	game.select(0)
 	game.active.reset()
 	for j in 3:
 		check(arrange(game.active, true) and game.send(), "replay")
-	check(game.prints_total() == 102, "no repeat awards")
+	check(game.prints_total() == 300, "no repeat awards")
 	var old := game.snapshot()
 	old.version = 7
+	old.best.resize(34)
+	old.fewest.resize(34)
+	old.shifts.resize(34)
+	old.cleared = 34
 	check(game.restore(old) and game.prints_total() == 0 and game.active.completed == 3, "v7 migration")
 	var corrupt := game.snapshot()
 	corrupt.ink = 7
@@ -1423,5 +1431,46 @@ func home_shop() -> bool:
 	check(d.restore(data) and d.gifts.is_empty(), "legacy depot")
 	for i in 7:
 		check(d.rank_for(d.MILESTONES[i]) == i, "seven tiers")
+	v.free()
+	return true
+
+
+func mischief_test() -> bool:
+	var v = Main.instantiate()
+	v.save_path = ""
+	root.add_child(v)
+	for n in 6:
+		v.campaign.select(n)
+		for j in 5:
+			if j == 2 and n >= 2:
+				var before = v.campaign.snapshot()
+				tap(v,v.INVITE)
+				check(v.playing and v.mode == n-2, "optional game")
+				tap(v,v.EXIT_GAME)
+				check(not v.playing and before == v.campaign.snapshot(),"cancel without changes")
+				tap(v,v.INVITE)
+				v.world_time += 3
+				var solution = []
+				match v.mode:
+					0: solution = v.PATH
+					1: solution = v.marks.duplicate()
+					2:
+						for k in 8:
+							solution.append(v.grid.find(k))
+							solution.append(v.grid.rfind(k))
+					3:
+						var pool = v.grid.duplicate()
+						for k in v.marks:
+							var i = pool.find(k)
+							solution.append(i)
+							pool[i] = -1
+				for i in solution:
+					tap(v,v.cell(i))
+				check(not v.playing and not v.invitation() and v.campaign.economy.coins == before.economy.coins+20, "win once")
+				check(before.shifts == v.campaign.snapshot().shifts,"orders unaffected")
+				var copy := Campaign.new()
+				check(copy.restore(v.campaign.snapshot()) and n in copy.helped,"bonus retained")
+			if not arrange(v.shift) or not v.campaign.send():
+				return false
 	v.free()
 	return true

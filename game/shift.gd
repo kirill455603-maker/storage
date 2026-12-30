@@ -17,7 +17,7 @@ const F := Item.FLOWERS
 const G := Item.GIFTS
 
 # Quantities use Item order. Each queue also contains stock for later orders.
-const LEVELS := [
+static var LEVELS := [
 	{
 		"title": "Приёмка", "blocked": [],
 		"tip": "Соберите заказ из соседних коробок",
@@ -263,7 +263,7 @@ const LEVELS := [
 ]
 
 # Successive prefixes of each route form a connected loading area.
-const ROUTES := [
+static var ROUTES := [
 	[5, 6, 7, 8, 9], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4],
 	[0, 1, 2, 5, 10], [0, 5, 6, 7, 10, 12], [0, 5, 10, 11, 12, 7, 8],
 	[6, 7, 8, 11, 12, 13, 17, 18, 16],
@@ -298,7 +298,7 @@ const ROUTES := [
 
 # Per-order targets, checked against a complete legal route in hint_playthrough.
 # These measure moves since dispatch, independent of the shift's star target.
-const EXPRESS := [
+static var EXPRESS := [
 	[2, 3, 5, 5, 6], [4, 8, 6, 9, 6], [8, 5, 7, 5, 7], [8, 8, 5, 6, 6],
 	[7, 8, 8, 7, 9], [6, 8, 8, 10, 7], [6, 8, 9, 8, 7], [9, 6, 10, 6, 9],
 	[9, 7, 10, 11, 8], [11, 11, 10, 15, 8], [6, 9, 13, 9, 13], [9, 9, 8, 8, 10],
@@ -786,3 +786,61 @@ static func _grow(cells: Array[int], slot: int, group: Array[int],
 	remaining[item] += 1
 	group.pop_back()
 	return false
+
+
+const CHAPTERS := ["Первый рабочий день","Большая поставка","Сезон распродаж","Ночная смена","Холодный склад","Хрупкий груз","Роботизация","Международные заказы","Кошачий переполох","Легенда логистики"]
+const TITLES := ["Полночь","Иней","Хрусталь","Автопилот","Таможня","Мур-маркет","Высшая лига"]
+const ROUTE_NAMES := ["Старт","Петля","Ворота","Разъезд","Спринт","Вираж","Квартал","Дубль","Рывок","Финал"]
+
+
+static func _static_init() -> void:
+	# Hand-built connected paths, reflected between orders. Each batch
+	# fits even with one reserve slot and can be sorted in any order.
+	var paths := [
+		[6,7,8,13,12,11,10,5,0,1,2,3],
+		[12,7,6,11,16,17,18,13,8,3,2,1],
+		[7,12,11,6,1,2,3,8,13,18,17,16],
+		[11,6,7,12,13,8,3,2,1,0,5,10],
+		[8,7,6,11,12,13,18,17,16,15,10,5]]
+	for n in range(34,100):
+		var chapter := floori(n/10.0)
+		var stage := n%10
+		var final := stage == 9
+		var path: Array = paths[(n+chapter)%5].duplicate()
+		if stage >= 5:
+			path.reverse()
+		var layout_data := {"orders":[], "queue":[], "start":{}, "blocked":[4,19],
+				"mode":"sort" if final or n%3 == 0 else "zone" if n%3 == 1 else "dual",
+				"title": TITLES[chapter-3]+" · "+ROUTE_NAMES[stage], "tip":"Соберите обе отмеченные клетки"}
+		if n%2 == 0 or final:
+			layout_data.mirror = true
+			layout_data.blocked = []
+		if layout_data.mode == "sort":
+			layout_data.tip = "Разложите товары в порядке значков"
+		elif layout_data.mode == "zone":
+			layout_data.tip = "Заполните все клетки контура"
+		if chapter in [4,5,7,9] or final:
+			layout_data.scanner = 0 if n%2 == 0 else 15
+			layout_data.tip = "Сначала поставьте коробку на сканер"
+			if stage >= 5:
+				layout_data.seal = 19 if layout_data.has("mirror") else 3
+				layout_data.tip = "Проведите груз через обе рамки"
+		if chapter in [6,8,9] or final:
+			layout_data.rotor = [6,7,12,11] if stage<5 else [7,8,13,12]
+			layout_data.tip = "Приёмка сдвигает четыре коробки"
+		if chapter == 4:
+			layout_data.rotor = [5,6,7,8]
+			layout_data.tip = "Приёмка сдвигает ленту вправо"
+		var limits := []
+		for order_id in 5:
+			var qty := 7 + mini(5, floori(stage/3.0) + order_id%2 + int(chapter >= 8))
+			var batch := [0,0,0,0,0,0]
+			for j in qty:
+				var item := (n*7 + order_id*5 + j*5 + floori(j/3.0)*stage) % 6
+				batch[item] += 1
+				layout_data.queue.append(item)
+			layout_data.orders.append(batch)
+			limits.append(3*qty + 4)
+		LEVELS.append(layout_data)
+		ROUTES.append(path)
+		EXPRESS.append(limits)

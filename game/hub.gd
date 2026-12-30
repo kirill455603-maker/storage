@@ -86,7 +86,7 @@ func draw_hub() -> void:
 
 
 func _shift_list() -> void:
-	label_at("Маршрут смен", 42, 282, 36, PAPER)
+	label_at(Shift.CHAPTERS[floori(page * PER_PAGE / 10.0)], 36, 282, 33, PAPER, 427)
 	star(Vector2(505, 268), 22, GOLD)
 	var total := 0
 	for score in campaign.best:
@@ -103,7 +103,7 @@ func _shift_list() -> void:
 				GOLD if i == shift.level else Color("#315267"), 3)
 		panel(Rect2(x + 15, y + 15, 54, 46), MINT if i < campaign.cleared else INK, 14)
 		label_at(str(i + 1), x + 15, y + 48, 28, INK if i < campaign.cleared else color, 54)
-		label_at(g.layout.title, x + 80, y + 47, 26, color)
+		label_at(g.layout.title, x + 80, y + 47, 26, color, 227)
 		if unlocked:
 			for j in 5:
 				panel(Rect2(x + 24 + j * 55, y + 67, 48, 6), MINT if j < g.best_chain else INK, 3)
@@ -118,6 +118,8 @@ func _shift_list() -> void:
 			panel(Rect2(x + 23, y + 96, 34, 24), MUTED, 5)
 			label_at("После смены %d" % i, x + 74, y + 113, 24, MUTED, 0, false)
 	for i in page_count():
+		if abs(i - clampi(page, 2, page_count()-3)) > 2:
+			continue
 		var first := i * PER_PAGE + 1
 		var last := mini(first + PER_PAGE - 1, Campaign.COUNT)
 		hub_label(page_rect(i), "%d–%d" % [first, last], page == i)
@@ -128,7 +130,10 @@ func page_count() -> int:
 
 
 func page_rect(i: int) -> Rect2:
-	return Rect2(PREV.position + Vector2(i * 134, 0), PREV.size)
+	var local := i - clampi(page - 2, 0, page_count()-5)
+	if local < 0 or local >= 5:
+		return Rect2()
+	return Rect2(PREV.position + Vector2(local * 134, 0), PREV.size)
 
 
 func _daily() -> void:
