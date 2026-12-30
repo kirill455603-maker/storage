@@ -15,7 +15,7 @@ const UNDO := Rect2(512, 1143, 172, 100)
 const GUIDE := Rect2(604, 14, 90, 96)
 const BONUS := Rect2(100, 1070, 520, 92)
 enum Action { GUIDE, MENU, SEND, NEXT, AGAIN, HINT, UNDO, BONUS,
-	WALLET, PREV, MORE, TAB = 20, CLAIM = 30, BUY = 40, PICK = 50 }
+	WALLET, PREV, MORE, PAIR_HINT, PAIR_RESET, TAB = 20, CLAIM = 30, BUY = 40, PICK = 50 }
 const NONE := -1
 const MOUSE := -2
 
@@ -32,6 +32,7 @@ var save_path := "user://warehouse.json"
 var save_failed := false
 var choosing := false
 var helping := false
+var held_box := NONE
 var pointer := NONE
 var source := NONE
 var finger := Vector2.ZERO
@@ -49,6 +50,7 @@ func _ready() -> void:
 				shift.level + 1, shift.completed, shift.cursor])
 	print_debug("Warehouse wallet: coins=%d history=%d claimed=%d" % [
 			campaign.economy.coins, int(campaign.economy.owned[0]), int(campaign.economy.claimed[0])])
+	print_debug("Warehouse puzzle: solved=%d streak=%d" % [int(puzzle.solved()), puzzle.streak])
 	set_process(false)
 	clock.wait_time = 5.0
 	clock.timeout.connect(_refresh_day)
@@ -59,6 +61,11 @@ func _ready() -> void:
 
 func _refresh_day() -> void:
 	if campaign.economy.refresh(Economy.today()):
+		picked = NONE
+		pair_hint.clear()
+		if choosing and tab == Tab.PUZZLE:
+			_clear_effect()
+			_cancel()
 		_save()
 		queue_redraw()
 
@@ -73,6 +80,7 @@ func _effect(seconds: float, coins := 0) -> void:
 func _clear_effect() -> void:
 	effect_length = 0.0
 	cargo.clear()
+	swapping.clear()
 	landing = NONE
 	gain = 0
 	set_process(false)
@@ -126,7 +134,7 @@ func _action_at(pos: Vector2) -> int:
 	if choosing:
 		if BACK.has_point(pos):
 			return Action.MENU
-		for i in 3:
+		for i in Tab.size():
 			if tab_rect(i).has_point(pos):
 				return Action.TAB + i
 		if tab == Tab.SHIFTS:
@@ -137,6 +145,11 @@ func _action_at(pos: Vector2) -> int:
 			for i in range(page * PER_PAGE, (page + 1) * PER_PAGE):
 				if i <= campaign.cleared and row_rect(i).has_point(pos):
 					return Action.PICK + i
+		elif tab == Tab.PUZZLE:
+			if PUZZLE_HINT.has_point(pos) and not puzzle.solved():
+				return Action.PAIR_HINT
+			if PUZZLE_RESET.has_point(pos) and puzzle.moves > 0:
+				return Action.PAIR_RESET
 		elif tab == Tab.DAILY:
 			for i in 3:
 				if task_rect(i).has_point(pos) and campaign.economy.ready(i):
@@ -165,6 +178,9 @@ func _action_at(pos: Vector2) -> int:
 func _activate(action: int) -> void:
 	_clear_effect()
 	_refresh_day()
+	picked = NONE
+	if action != Action.PAIR_HINT:
+		pair_hint.clear()
 	if action != Action.HINT:
 		advice.clear()
 	if action >= Action.BUY and action < Action.PICK:
@@ -182,6 +198,11 @@ func _activate(action: int) -> void:
 		tab = (action - Action.TAB) as Tab
 		return
 	match action:
+		Action.PAIR_HINT:
+			pair_hint = puzzle.suggest().duplicate() if pair_hint.is_empty() else []
+			return
+		Action.PAIR_RESET:
+			puzzle.restart()
 		Action.WALLET:
 			choosing = true
 			tab = Tab.STORE
@@ -249,10 +270,37 @@ func _drag(pos: Vector2) -> void:
 	queue_redraw()
 
 
+func _play_pair(target: int) -> void:
+	var from := held_box
+	_refresh_day()
+	if held_box == NONE:
+		return
+	if from == target:
+		from = picked
+		if not puzzle.can_swap(from, target):
+			picked = NONE if picked == target else target
+			return
+	var reward := campaign.economy.puzzle_move(from, target)
+	if reward < 0:
+		return
+	picked = NONE
+	swapping = [from, target]
+	_effect(1.0 if puzzle.solved() else 0.26, reward)
+	_save()
+
+
 func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 	if down and not canceled and pointer == NONE:
 		pressed_action = _action_at(pos)
-		if pressed_action == NONE:
+		if pressed_action == NONE and choosing and tab == Tab.PUZZLE and not helping:
+			if puzzle.solved():
+				return
+			held_box = puzzle_cell(pos)
+			if held_box == NONE:
+				return
+			_clear_effect()
+			pair_hint.clear()
+		elif pressed_action == NONE:
 			var slot := slot_at(pos)
 			if helping or choosing or shift.finished() or shift.item_at(slot) == Shift.EMPTY:
 				return
@@ -266,6 +314,8 @@ func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 		if not canceled:
 			if pressed_action != NONE and _action_at(pos) == pressed_action:
 				_activate(pressed_action)
+			elif held_box != NONE:
+				_play_pair(puzzle_cell(pos))
 			elif source != NONE:
 				landing = source
 				drop_from = pos - Vector2(0, 34 if id != MOUSE else 0)
@@ -279,6 +329,7 @@ func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 
 func _cancel() -> void:
 	pointer = NONE
+	held_box = NONE
 	source = NONE
 	pressed_action = NONE
 	queue_redraw()
@@ -296,6 +347,13 @@ func _draw() -> void:
 		return
 	if choosing:
 		draw_hub()
+		if tab == Tab.PUZZLE:
+			var dragged := held_box if held_box != NONE and finger.distance_to(puzzle_center(held_box)) > 54 else NONE
+			puzzle_boxes(minf(effect_time / 0.26, 1.0), dragged, finger)
+			_button(PUZZLE_HINT, "Подсказка" if pair_hint.is_empty() else "Скрыть", not puzzle.solved())
+			_button(PUZZLE_RESET, "Заново", puzzle.moves > 0)
+			if puzzle.solved() and not swapping.is_empty():
+				confetti(effect_time / effect_length)
 		_button(BACK, "Вернуться", true)
 		_overlay()
 		return
@@ -513,7 +571,7 @@ func _docks() -> void:
 
 func _button(rect: Rect2, caption: String, enabled: bool) -> void:
 	var face := MINT if enabled else Color("#375566")
-	if rect == HINT and enabled:
+	if (rect == HINT or rect == PUZZLE_HINT) and enabled:
 		face = GOLD
 	elif rect == UNDO and enabled:
 		face = Color("#84d8fa")
@@ -528,7 +586,7 @@ func _button(rect: Rect2, caption: String, enabled: bool) -> void:
 	var pixels := 38
 	if rect.size == HINT.size:
 		pixels = 26
-	elif rect.size == ACTION.size or rect.size == BONUS.size:
+	elif rect.size == ACTION.size or rect.size == BONUS.size or rect.size == PUZZLE_HINT.size:
 		pixels = 32
 	label_at(caption, rect.position.x, rect.get_center().y + pixels * 0.34, pixels, text_color, rect.size.x)
 
@@ -566,6 +624,14 @@ func _guide() -> void:
 		["Задания и магазин", "В меню смен есть задания на день.", "Нажмите на монеты для покупок."],
 		["Три звезды", "За смену, за цель по ходам и за игру", "без подсказок — по одной звезде."],
 	]
+	if choosing and tab == Tab.PUZZLE:
+		lines = [
+			["Сортировка", "Соберите под каждым значком", "три коробки с таким же товаром."],
+			["Обмен", "Коснитесь двух соседей по стороне", "или перетащите одного на другого."],
+			["Подсказка", "Стрелка покажет лучший обмен.", "За подсказку нет штрафа."],
+			["Награды", "За решение вы получите 20 монет.", "Уложитесь в минимум ещё за 10."],
+			["Серия", "Решайте пазл каждый день.", "В полночь появится новая задача."],
+		]
 	for i in lines.size():
 		var y := 282 + i * 158
 		label_at(lines[i][0], 70, y, 34, INK)

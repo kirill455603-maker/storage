@@ -25,6 +25,7 @@ func _run() -> void:
 		campaign_playthrough, saved_game, recovery, shift_menu,
 		dock_rules, hint_playthrough, undo_and_records, old_save, rewarded_ads, help_and_controls,
 		daily_tasks, shop, migration, scanner_rules, marked_cells, hub_controls,
+		puzzle_table, puzzle_rewards, puzzle_saves, puzzle_controls,
 	]
 	for test in cases:
 		var before := failures
@@ -627,5 +628,119 @@ func hub_controls() -> bool:
 	check(w.coins == 0 and w.owned[0], "shop UI purchase")
 	tap(v, v.BACK)
 	check(not v.choosing, "return to play")
+	v.free()
+	return true
+
+
+func puzzle_table() -> bool:
+	var p := Campaign.Economy.new().puzzle
+	p.begin(20000)
+	check(p.distances.size() == 1680, "all permutations of three goods, three of each")
+	check(not p.can_swap(0, 4) and not p.can_swap(2, 3) and not p.can_swap(-1, 0), "invalid neighbors")
+	for board in p.distances:
+		p.board = board
+		var distance: int = p.distances[board]
+		if distance == 0:
+			check(p.solved() and p.suggest().is_empty(), "unique goal")
+			continue
+		var pair := p.suggest()
+		if pair.size() != 2 or not p.can_swap(pair[0], pair[1]):
+			return false
+		check(p.distances[p.exchanged(board, pair[0], pair[1])] == distance - 1, "hint reduces distance")
+		for edge in p.EDGES:
+			if p.distances[p.exchanged(board, edge[0], edge[1])] < distance - 1:
+				return false
+	var seen := {}
+	for day in range(21000, 21365):
+		p.begin(day)
+		seen[p.board] = true
+		if p.target() < 4 or p.target() > 8:
+			return false
+	check(seen.size() == 365, "distinct puzzles for a full year")
+	return true
+
+
+func solve_daily(w: Campaign.Economy) -> bool:
+	for i in 10:
+		if w.puzzle.solved():
+			return true
+		var pair := w.puzzle.suggest()
+		if pair.size() != 2 or w.puzzle_move(pair[0], pair[1]) < 0:
+			return false
+	return false
+
+
+func puzzle_rewards() -> bool:
+	var w := Campaign.Economy.new()
+	w.refresh(20000)
+	var p := w.puzzle
+	var pair := p.suggest()
+	check(w.puzzle_move(0, 8) == -1 and p.moves == 0, "invalid swap is free")
+	for i in 2:
+		check(w.puzzle_move(pair[0], pair[1]) == 0, "two unnecessary moves")
+	check(solve_daily(w) and w.coins == 20 and p.best == p.target() + 2, "first win")
+	check(w.puzzle_move(0, 1) == -1 and p.streak == 1, "finished board locked")
+	p.restart()
+	check(solve_daily(w) and p.best == p.target() and w.coins == 30, "improved record bonus")
+	p.restart()
+	check(solve_daily(w) and p.streak == 1 and w.coins == 30, "no repeat payout")
+	check(not w.refresh(19999) and p.solved(), "rollback cannot reopen rewards")
+	check(w.refresh(20001) and p.streak == 1 and p.best == 0, "yesterday's streak carried over")
+	check(solve_daily(w) and p.streak == 2 and w.coins == 60, "perfect first win")
+	check(w.refresh(20003) and p.streak == 0 and w.coins == 60, "missed day keeps coins")
+	return true
+
+
+func puzzle_saves() -> bool:
+	var g := Campaign.new()
+	g.economy.coins = 70
+	g.buy(0)
+	var legacy := g.snapshot()
+	legacy.economy.erase("puzzle")
+	check(g.restore(JSON.parse_string(JSON.stringify(legacy))) and g.economy.coins == 25
+			and g.economy.owned[0], "0.4.0 wallet without puzzle")
+	var pair := g.economy.puzzle.suggest()
+	g.economy.puzzle_move(pair[0], pair[1])
+	var saved := g.snapshot()
+	var copy := Campaign.new()
+	check(copy.restore(JSON.parse_string(JSON.stringify(saved))) and copy.snapshot() == saved, "resume puzzle")
+	check(solve_daily(copy.economy) and copy.economy.coins == 55, "complete after restore")
+	check(g.restore(JSON.parse_string(JSON.stringify(copy.snapshot()))), "restore win")
+	g.economy.puzzle.restart()
+	check(solve_daily(g.economy) and g.economy.coins == 55, "persist paid bonuses")
+	for invalid in [{"board": "000000000"}, {"moves": -1}, {"best": 1}, {"streak": -1}]:
+		var data := g.snapshot()
+		data.economy.puzzle.merge(invalid, true)
+		check(not g.restore(data) and g.snapshot() == copy.snapshot(), "bad puzzle rejected atomically")
+	return true
+
+
+func puzzle_controls() -> bool:
+	var v := Main.instantiate()
+	v.save_path = ""
+	root.add_child(v)
+	tap(v, v.MENU)
+	tap(v, v.tab_rect(v.Tab.PUZZLE))
+	tap(v, v.PUZZLE_HINT)
+	check(v.pair_hint == v.puzzle.suggest(), "puzzle tab and hint")
+	var pair: Array = v.puzzle.suggest()
+	var start: Vector2 = v.puzzle_center(pair[0])
+	var end: Vector2 = v.puzzle_center(pair[1])
+	touch(v, start, true)
+	touch(v, end, false, 0, true)
+	check(v.puzzle.moves == 0, "cancel drag")
+	touch(v, start, true)
+	touch(v, end, false)
+	check(v.puzzle.moves == 1, "drag exchange")
+	tap(v, v.PUZZLE_RESET)
+	check(v.puzzle.moves == 0 and v.puzzle.board == v.puzzle.start, "restart today's layout")
+	for i in v.puzzle.target():
+		pair = v.puzzle.suggest()
+		for slot in pair:
+			touch(v, v.puzzle_center(slot), true)
+			touch(v, v.puzzle_center(slot), false)
+	check(v.puzzle.solved() and v.campaign.economy.coins == 30, "tap solution")
+	tap(v, v.BACK)
+	check(not v.choosing and v.shift.moves == 0 and v.shift.hints == 0, "independent of campaign")
 	v.free()
 	return true

@@ -7,7 +7,16 @@ const WALLET := Rect2(417, 14, 176, 96)
 const PREV := Rect2(38, 962, 309, 90)
 const MORE := Rect2(373, 962, 309, 90)
 const PER_PAGE := 8
-enum Tab { SHIFTS, DAILY, STORE }
+enum Tab { SHIFTS, DAILY, STORE, PUZZLE }
+const PUZZLE_HINT := Rect2(40, 971, 310, 97)
+const PUZZLE_RESET := Rect2(370, 971, 310, 97)
+const Puzzle := preload("res://game/daily_puzzle.gd")
+var puzzle: Puzzle:
+	get:
+		return campaign.economy.puzzle
+var picked := -1
+var pair_hint := []
+var swapping := []
 
 var campaign := Campaign.new()
 var shift: Shift:
@@ -18,7 +27,7 @@ var tab := Tab.SHIFTS
 
 
 func tab_rect(index: int) -> Rect2:
-	return Rect2(35 + index * 220, 137, 210, 83)
+	return Rect2(24 + index * 170, 137, 162, 83)
 
 
 func row_rect(index: int) -> Rect2:
@@ -43,13 +52,13 @@ func available_reward() -> bool:
 
 func hub_label(rect: Rect2, caption: String, on: bool) -> void:
 	panel(rect, GOLD if on else Color("#234658"), 20)
-	label_at(caption, rect.position.x, rect.get_center().y + 10, 29, INK if on else PAPER, rect.size.x)
+	label_at(caption, rect.position.x, rect.get_center().y + 9, 25 if rect.size.x < 200 else 29, INK if on else PAPER, rect.size.x)
 
 
 func draw_hub() -> void:
-	for i in 3:
+	for i in Tab.size():
 		var rect := tab_rect(i)
-		hub_label(rect, ["Смены", "Задания", "Магазин"][i], i == tab)
+		hub_label(rect, ["Смены", "Задания", "Магазин", "Пазл дня"][i], i == tab)
 		if i == Tab.DAILY and available_reward():
 			draw_circle(rect.end - Vector2(18, 68), 10, Color("#ff7453"))
 	match tab:
@@ -59,6 +68,8 @@ func draw_hub() -> void:
 			_daily()
 		Tab.STORE:
 			_shop()
+		Tab.PUZZLE:
+			_puzzle()
 
 
 func _shift_list() -> void:
@@ -140,3 +151,64 @@ func _shop() -> void:
 			coin(Vector2(533, y + 62), 19)
 			label_at(str(entry[2]), 566, y + 73, 29, INK if enough else GOLD)
 			label_at("Купить" if enough else "Не хватает", 488, y + 116, 22, INK if enough else MUTED, 169)
+
+
+func puzzle_center(i: int) -> Vector2:
+	return Vector2(192 + i % 3 * 168, 506 + floori(i / 3.0) * 144)
+
+
+func puzzle_cell(pos: Vector2) -> int:
+	for i in 9:
+		if Rect2(puzzle_center(i) - Vector2(82, 71), Vector2(164, 142)).has_point(pos):
+			return i
+	return -1
+
+
+func _puzzle() -> void:
+	label_at("Сортировка", 43, 278, 36, PAPER)
+	label_at("Дней подряд · %d" % puzzle.streak, 370, 276, 27, GOLD, 316)
+	label_at("Ходы  %d     ·     Минимум  %d" % [puzzle.moves, puzzle.target()], 0, 325, 29, MUTED, 720, false)
+	for i in 3:
+		var x := puzzle_center(i).x
+		panel(Rect2(x - 79, 351, 158, 519), Color("#102b3c"), 28, PAINT[i].darkened(0.35), 3)
+		panel(Rect2(x - 77, 353, 154, 72), PAINT[i], 23)
+		symbol(i, Vector2(x, 389), 0.81)
+		for y in [576, 720]:
+			draw_dashed_line(Vector2(x - 63, y), Vector2(x + 63, y), Color("#36586c"), 3, 10)
+	var status := "Соберите столбцы, меняя соседей местами"
+	if puzzle.solved():
+		status = "Идеально! Обе награды получены" if puzzle.moves == puzzle.target() else "Готово! Ваш рекорд — %d" % puzzle.best
+	elif picked >= 0:
+		status = "Теперь коснитесь подсвеченного соседа"
+	elif not pair_hint.is_empty():
+		status = "Поменяйте местами коробки по стрелке"
+	elif puzzle.best != 0:
+		status = "Рекорд дня — %d. Попробуйте ещё раз" % puzzle.best
+	label_at(status, 0, 914, 26, MINT if puzzle.solved() else PAPER, 720, false)
+	var reward := "За решение +%d   ·   За минимум +%d" % [Puzzle.WIN, Puzzle.PERFECT]
+	if puzzle.best == puzzle.target():
+		reward = "Новый пазл в полночь"
+	elif puzzle.best > 0:
+		reward = "За минимум ещё +%d" % Puzzle.PERFECT
+	coin(Vector2(106, 942), 15)
+	label_at(reward, 132, 951, 24, GOLD, 472)
+
+
+func puzzle_boxes(t: float, held: int, pos: Vector2) -> void:
+	for i in 9:
+		var at := puzzle_center(i)
+		var kind := int(puzzle.board[i])
+		if i in swapping:
+			var other := puzzle_center(swapping[1 - swapping.find(i)])
+			var f := smoothstep(0.0, 1.0, t)
+			at = other.lerp(at, f) + other.direction_to(at).orthogonal() * sin(f * PI) * 38
+		elif i == held:
+			continue
+		crate(kind, at, i % 3 == kind and i not in swapping)
+		if i == picked or i in pair_hint or puzzle.can_swap(picked, i):
+			var color := GOLD if i == picked or i in pair_hint else MINT
+			panel(Rect2(at - Vector2(68, 68), Vector2(136, 136)), Color.TRANSPARENT, 22, color, 5)
+	if not pair_hint.is_empty():
+		guide_arrow(puzzle_center(pair_hint[0]), puzzle_center(pair_hint[1]))
+	if held >= 0:
+		crate(int(puzzle.board[held]), pos - Vector2(0, 22))

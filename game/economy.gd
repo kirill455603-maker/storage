@@ -13,6 +13,7 @@ const PAY := [15, 25, 40]
 const ORDER_PAY := 5
 const FIRST_PAY := 20
 
+var puzzle := preload("res://game/daily_puzzle.gd").new()
 var coins := 0
 var owned := [false, false, false, false]
 var day := -1
@@ -29,6 +30,7 @@ func refresh(date: int) -> bool:
 	if date <= day:
 		return false
 	day = date
+	puzzle.begin(day)
 	progress.fill(0)
 	claimed.fill(false)
 	return true
@@ -78,8 +80,15 @@ func buy(i: int) -> bool:
 	return true
 
 
+func puzzle_move(a: int, b: int) -> int:
+	var reward := puzzle.play(a, b)
+	if reward > 0:
+		coins += reward
+	return reward
+
+
 func snapshot() -> Dictionary:
-	return {"coins": coins, "owned": owned.duplicate(), "day": day,
+	return {"puzzle": puzzle.snapshot(), "coins": coins, "owned": owned.duplicate(), "day": day,
 			"progress": progress.duplicate(), "claimed": claimed.duplicate()}
 
 
@@ -99,6 +108,11 @@ func restore(data: Variant) -> bool:
 	for flag in data.owned + data.claimed:
 		if not flag is bool:
 			return false
+	var loaded := preload("res://game/daily_puzzle.gd").new()
+	loaded.begin(int(data.day))
+	if data.has("puzzle") and not loaded.restore(data.puzzle):
+		return false
+	puzzle = loaded
 	day = int(data.day)
 	for i in 3:
 		if not _valid_number(data.progress[i], goal(i)):

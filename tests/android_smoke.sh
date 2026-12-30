@@ -39,7 +39,7 @@ until timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; d
 done
 adb shell input keyevent 82
 apk=build/warehouse-preview.apk
-pkg=com.kirill455603.warehouseshift.preview.v4
+pkg=com.kirill455603.warehouseshift.preview.v5
 # Finish display configuration before installing the game. A density change
 # during engine startup can recreate the Android activity.
 adb shell wm size 720x1280
@@ -50,8 +50,8 @@ adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
-adb install --no-incremental --no-streaming "$RUNNER_TEMP/warehouse-0.3.0.apk"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=3 '
+adb install --no-incremental --no-streaming "$RUNNER_TEMP/warehouse-0.4.0.apk"
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=4 '
 adb shell am wait-for-broadcast-idle
 
 launch_game() {
@@ -142,7 +142,7 @@ grep -Fq 'Warehouse restored: shift=1 completed=1 cursor=1' "$RUNNER_TEMP/start.
 adb shell am force-stop "$pkg"
 # Require a real package replacement. Never clear or reinstall after a failure.
 adb install -r --no-incremental --no-streaming "$apk"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=4 '
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=5 '
 adb shell am wait-for-broadcast-idle
 launch_game
 grep -Fq 'Warehouse restored: shift=1 completed=1 cursor=1' "$RUNNER_TEMP/start.log"
@@ -177,11 +177,11 @@ dispatch
 capture 03-result
 adb shell input tap 185 60
 capture 04-shifts
-adb shell input tap 360 175
+adb shell input tap 275 175
 capture 05-daily
 adb shell input tap 560 452
 sleep 1
-adb shell input tap 580 175
+adb shell input tap 445 175
 adb shell input tap 565 397
 capture 06-store
 adb logcat -d -s godot AndroidRuntime > "$RUNNER_TEMP/play.log"
@@ -193,3 +193,21 @@ launch_game
 grep -Fq 'Warehouse restored: shift=1 completed=5 cursor=15' "$RUNNER_TEMP/start.log"
 # 5 orders × 5 + 20 first win + 15 daily reward - 45 for extra undo.
 grep -Fq 'Warehouse wallet: coins=15 history=1 claimed=1' "$RUNNER_TEMP/start.log"
+
+wait_for_color 215 785 66f2bd
+adb shell input tap 185 60
+sleep 1
+adb shell input tap 615 175
+wait_for_color 615 175 ffcd68
+capture 07-puzzle
+python3 tests/android_puzzle.py || { capture failed-puzzle; exit 1; }
+capture 08-solved
+adb logcat -d -s godot AndroidRuntime > "$RUNNER_TEMP/puzzle.log"
+if grep -E 'ERROR:|FATAL EXCEPTION' "$RUNNER_TEMP/puzzle.log"; then
+    exit 1
+fi
+adb shell am force-stop "$pkg"
+launch_game
+grep -Fq 'Warehouse restored: shift=1 completed=5 cursor=15' "$RUNNER_TEMP/start.log"
+grep -Fq 'Warehouse wallet: coins=45 history=1 claimed=1' "$RUNNER_TEMP/start.log"
+grep -Fq 'Warehouse puzzle: solved=1 streak=1' "$RUNNER_TEMP/start.log"
