@@ -36,6 +36,9 @@ func _run() -> void:
 		if ok != true:
 			check(false, "Test did not finish")
 		print("PASS " if failures == before else "FAIL ", test.get_method())
+	# The audio thread disposes stopped playbacks on subsequent mix cycles.
+	# Let the main loop process those notifications after the last UI scene is freed.
+	await create_timer(0.35).timeout
 	print("%d tests, %d checks, %d failures" % [cases.size(), checks, failures])
 	quit(1 if failures else 0)
 
