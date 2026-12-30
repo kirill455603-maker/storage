@@ -164,7 +164,7 @@ func _daily() -> void:
 			coin(Vector2(526, y + 113), 20)
 			label_at("+%d" % Economy.PAY[i], 554, y + 125, 29, INK if ready else GOLD)
 			label_at("Забрать" if ready else "В работе", 463, y + 164, 25, INK if ready else MUTED, 195)
-	label_at("В полночь награды зачислятся сами", 0, 1060, 27, MUTED, 720, false)
+	hub_label(Rect2(59,1000,602,78),"Подарки и альбом Скотча",true)
 
 
 func _shop() -> void:

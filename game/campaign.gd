@@ -25,6 +25,8 @@ var theme := 0
 const OLD_COUNT := 6
 const COUNT := 100
 
+const Journal := preload("res://game/journal.gd")
+var journal := Journal.new()
 var depot := Depot.new()
 var music := true
 var sounds := true
@@ -63,10 +65,27 @@ func select(index: int) -> bool:
 
 func send() -> bool:
 	var goods := active.order()
+	var moves_used := active.moves-active.order_start
+	var prior := active.print_count()
 	if not active.send():
 		return false
 	economy.refresh(Economy.today())
 	last_gain = economy.deliver(goods, active.finished(), current == cleared)
+	journal.track(self,6,goods.reduce(func(a,b): return a+b,0))
+	if moves_used == 1:
+		journal.track(self,0)
+	if active.chain() == 3:
+		journal.track(self,1)
+	if active.print_count() > prior:
+		journal.track(self,3)
+	if active.finished() and active.hints == 0:
+		journal.track(self,4)
+	if active.stencil():
+		journal.track(self,7)
+	if journal.special and active.express.back():
+		journal.special = false
+		economy.coins += 50
+		last_gain += 50
 	economy.coins += rank()
 	last_gain += rank()
 	if active.finished():
@@ -166,7 +185,7 @@ func snapshot() -> Dictionary:
 				"best_chain": g.best_chain, "swap_used": g.swap_used,
 				"sealed": g.sealed, "scanned": g.scanned, "moves": g.moves, "hints": g.hints, "completed": g.completed, "cursor": g.cursor,
 				"reserve": g.reserve, "board": g.board.duplicate()})
-	return {"helped": helped.duplicate(), "haptics": haptics, "ink": ink, "version": VERSION, "theme": theme, "music": music, "sounds": sounds, "trained": trained,
+	return {"journal": journal.snapshot(), "helped": helped.duplicate(), "haptics": haptics, "ink": ink, "version": VERSION, "theme": theme, "music": music, "sounds": sounds, "trained": trained,
 			 "depot": depot.snapshot(), "economy": economy.snapshot(), "gold_theme": gold_theme, "best": best.duplicate(), "fewest": fewest.duplicate(), "current": current, "cleared": cleared, "shifts": states}
 
 
@@ -327,6 +346,9 @@ func restore(data: Variant) -> bool:
 		total += g.print_count()
 	if not _integer(chosen, 0, INKS.size() - 1) or total < INKS[int(chosen)][1]:
 		return false
+	var diary := Journal.new()
+	if data.has("journal") and not diary.restore(data.journal):
+		return false
 	var wins = data.get("helped", [])
 	if not wins is Array or wins.size() > COUNT:
 		return false
@@ -335,6 +357,7 @@ func restore(data: Variant) -> bool:
 		if not _integer(win,2,mini(data.cleared,COUNT-1)) or int(win) in checked:
 			return false
 		checked.append(int(win))
+	journal = diary
 	helped = checked
 	ink = int(chosen)
 	theme = int(selected_theme)

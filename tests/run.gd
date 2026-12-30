@@ -29,7 +29,7 @@ func _run() -> void:
 		depot_rewards, depot_controls, depot_migration, cargo_types,
 		new_mechanics, new_pages, training, audio_controls, warehouse_upgrade,
 		delivery_maps, weekly_rewards, route_saves, route_controls, move_records,
-		express_rules, express_saves, express_controls, scotch_trails, scotch_album, cat_and_drag, home_shop, mischief_test,
+		express_rules, express_saves, express_controls, scotch_trails, scotch_album, cat_and_drag, home_shop, mischief_test, journal_test,
 	]
 	for test in cases:
 		var before := failures
@@ -1472,5 +1472,49 @@ func mischief_test() -> bool:
 				check(copy.restore(v.campaign.snapshot()) and n in copy.helped,"bonus retained")
 			if not arrange(v.shift) or not v.campaign.send():
 				return false
+	v.free()
+	return true
+
+
+func journal_test() -> bool:
+	var game := Campaign.new()
+	var j = game.journal
+	for i in 90:
+		var date := 1000+i*3
+		var balance := game.economy.coins
+		check(j.claim(game,date) and not j.claim(game,date) and j.days == i+1, "one gift even after gaps")
+		if i+1 in j.MILESTONES:
+			check(game.economy.coins >= balance+(i+1)*10,"milestone")
+	check(j.coupons == 39 and j.special and game.depot.gifts.size()==12, "cycle and duplicate protection")
+	var variants := {}
+	for day in 40:
+		var key := "%s %d" % [j.QUESTS[day%8],j.goal(day)]
+		variants[key] = true
+	check(variants.size() == 40,"40 tasks")
+	for week in 4:
+		game.economy.day = 20000+week*7
+		j.track(game,6,120)
+	check(j.badges == 15,"four weekly events")
+	game.economy.refresh(22000)
+	var copy := Campaign.new()
+	check(copy.restore(JSON.parse_string(JSON.stringify(game.snapshot()))) and copy.journal.snapshot()==j.snapshot(),"calendar round trip")
+	var v = Main.instantiate()
+	v.save_path = ""
+	root.add_child(v)
+	tap(v,v.MENU)
+	tap(v,v.tab_rect(v.Tab.DAILY))
+	tap(v,Rect2(59,1000,602,78))
+	tap(v,v.CLAIM_GIFT)
+	tap(v,v.OPEN_BOOK)
+	check(v.diary and v.book and v.campaign.economy.coins==25,"calendar UI")
+	var cards := 0
+	for group in j.CARDS:
+		cards += group.size()
+	check(cards==63,"seven collections")
+	tap(v,v.card_rect(0))
+	check(v.viewed==-1,"locked photo")
+	v.campaign.cleared = 1
+	tap(v,v.card_rect(0))
+	check(v.viewed==0,"photo opens")
 	v.free()
 	return true

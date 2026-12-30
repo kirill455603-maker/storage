@@ -81,6 +81,9 @@ func cat_room() -> void:
 	if interacting:
 		pose = [2,0,6,3,4,6,1,1,1][group]
 	kitten(cat, 151, pose, 0.22*sin(world_time*3))
+	if campaign.journal.days >= 7:
+		for x in [-24,0,24]:
+			star(cat+Vector2(x,-76),17,GOLD)
 	for i in [8,7,6]:
 		var id := depot.wear[i]
 		if id < 0:

@@ -1,4 +1,4 @@
-extends "res://game/mischief.gd"
+extends "res://game/journal_view.gd"
 const NAMES := ["Обувь", "Посуда", "Книги", "Техника", "Цветы", "Подарки"]
 const SLOT := 126
 const FIRST := Vector2(108, 459)
@@ -243,6 +243,26 @@ func slot_at(pos: Vector2) -> int:
 
 
 func _action_at(pos: Vector2) -> int:
+	if diary:
+		if BACK.has_point(pos):
+			return 500
+		if book:
+			if LEFT.has_point(pos):
+				return 501
+			if RIGHT.has_point(pos):
+				return 502
+			if viewed >= 0:
+				return 503
+			for i in 9:
+				if card_rect(i).has_point(pos) and required_shift(i) <= campaign.cleared:
+					return 510+i
+		elif CLAIM_GIFT.has_point(pos):
+			return 504
+		elif OPEN_BOOK.has_point(pos):
+			return 505
+		elif CLAIM_TASK.has_point(pos):
+			return 506
+		return NONE
 	if playing:
 		if EXIT_GAME.has_point(pos):
 			return 401
@@ -349,6 +369,8 @@ func _action_at(pos: Vector2) -> int:
 					if medal_rect(i).has_point(pos) and campaign.medal_ready(i):
 						return Action.MEDAL + i
 		elif tab == Tab.DAILY:
+			if not weekly and Rect2(59,1000,602,78).has_point(pos):
+				return 500
 			if TODAY.has_point(pos):
 				return Action.TODAY
 			if WEEK.has_point(pos):
@@ -407,6 +429,36 @@ func _activate(action: int) -> void:
 		pair_hint.clear()
 	if action != Action.HINT:
 		advice.clear()
+	if action >= 500:
+		var j := campaign.journal
+		match action:
+			500:
+				if viewed >= 0:
+					viewed = -1
+				elif book:
+					book = false
+				else:
+					diary = not diary
+			501,502:
+				spread = (spread + (1 if action==502 else 6))%7
+				viewed = -1
+			503: viewed = -1
+			504:
+				if j.claim(campaign,campaign.economy.day):
+					_save()
+					sound.play("reward")
+					return
+			505: book = true
+			506:
+				if j.quest_day == campaign.economy.day and j.score >= j.goal(j.quest_day) and not j.paid:
+					j.paid = true
+					campaign.economy.coins += 35
+					_save()
+					sound.play("reward")
+					return
+			_: viewed = action-510
+		sound.play("tap")
+		return
 	if action >= 400:
 		if action == 400:
 			start_game()
@@ -419,6 +471,9 @@ func _activate(action: int) -> void:
 			playing = false
 			if shift.level not in campaign.helped:
 				campaign.helped.append(shift.level)
+				campaign.journal.track(campaign,5)
+				if mode == 1:
+					campaign.journal.track(campaign,2)
 				campaign.economy.coins += 20
 				_save()
 				_effect(1.3,20)
@@ -578,7 +633,10 @@ func _activate(action: int) -> void:
 				return
 			advice = shift.suggest()
 			if not advice.is_empty():
-				shift.hints += 1
+				if campaign.journal.coupons > 0 and shift.hints >= shift.free_hint:
+					campaign.journal.coupons -= 1
+				else:
+					shift.hints += 1
 		Action.UNDO:
 			shift.undo()
 			if _first_order():
@@ -830,6 +888,13 @@ func _draw() -> void:
 	background(campaign.gold_theme and campaign.theme == 0, Campaign.THEMES[campaign.theme])
 	# Keep the play area centered on taller phones and wider tablets.
 	draw_set_transform(origin())
+	if diary:
+		if book:
+			album_view()
+		else:
+			journal_view()
+		_button(BACK,"Назад",true)
+		return
 	if playing:
 		mischief_view()
 		return
