@@ -1718,6 +1718,11 @@ func extra_events() -> bool:
 
 
 func first_impression() -> bool:
+	var splash := str(ProjectSettings.get_setting("application/boot_splash/image"))
+	check(ProjectSettings.get_setting("application/boot_splash/show_image") and not splash.is_empty(), "custom boot splash enabled")
+	var image := Image.new()
+	var decoded := image.load_png_from_buffer(FileAccess.get_file_as_bytes(splash))
+	check(decoded == OK and image.get_height() > image.get_width(), "portrait boot PNG decodes before resource import")
 	var game := Campaign.new()
 	game.economy.day = 15
 	var j := game.journal
