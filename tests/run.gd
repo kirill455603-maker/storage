@@ -29,7 +29,7 @@ func _run() -> void:
 		depot_rewards, depot_controls, depot_migration, cargo_types,
 		new_mechanics, new_pages, training, audio_controls, warehouse_upgrade,
 		delivery_maps, weekly_rewards, route_saves, route_controls, move_records,
-		express_rules, express_saves, express_controls, scotch_trails, scotch_album, cat_and_drag, home_shop, mischief_test, journal_test, celebration_test, mixer_test, balance_model, accessibility_test, packing_test,
+		express_rules, express_saves, express_controls, scotch_trails, scotch_album, cat_and_drag, home_shop, mischief_test, journal_test, celebration_test, mixer_test, balance_model, accessibility_test, packing_test, extra_events,
 	]
 	for test in cases:
 		var before := failures
@@ -1677,5 +1677,41 @@ func packing_test() -> bool:
 						check(v.shift.completed==j+1 and not v.loading_truck,"dispatch one order")
 			elif not v.campaign.send():
 				return false
+	v.free()
+	return true
+
+
+func extra_events() -> bool:
+	var v = Main.instantiate()
+	v.save_path = ""
+	root.add_child(v)
+	v.choosing = true
+	v.tab = v.Tab.DAILY
+	v.diary = true
+	var day: int = v.campaign.economy.day
+	v.campaign.economy.refresh(day+((5-day%8+8)%8))
+	tap(v,v.CLAIM_TASK)
+	check(v.playing and v.mode == 4 and not v.diary,"daily rescue without replaying campaign")
+	tap(v,v.cell(1))
+	check(v.kitten_slot==0, "cannot push two boxes")
+	tap(v,v.cell(4))
+	v._activate(402)
+	check(v.kitten_slot==0, "reset rescue")
+	for i in [4,8,9,10,14,15]:
+		tap(v,v.cell(i))
+	check(not v.playing and v.diary and v.campaign.journal.score==1,"rescue complete")
+	check(v.campaign.economy.coins==0 and v.campaign.helped.is_empty(),"no unlimited coins")
+	v.diary = false
+	v.choosing = false
+	v.campaign.cleared = 7
+	v.campaign.select(7)
+	for i in 2:
+		check(arrange(v.shift) and v.campaign.send(),"start swap event")
+	var initial_balance: int = v.campaign.economy.coins
+	tap(v,v.INVITE)
+	check(v.mode==5 and v.playing,"swap offered")
+	for k in [0,7,1,8,6,14,11,12]:
+		tap(v,v.cell(k^3))
+	check(not v.playing and v.campaign.helped.has(7) and v.campaign.economy.coins==initial_balance+20,"solve swaps")
 	v.free()
 	return true

@@ -76,6 +76,15 @@ jobs:
           path: build/screens/*.png
           retention-days: 7
 
+      - name: Record local emulator measurements
+        if: always() && github.event_name == 'push'
+        uses: actions/upload-artifact@v6
+        with:
+          name: warehouse-profile
+          path: build/profile.log
+          if-no-files-found: warn
+          retention-days: 7
+
   footage:
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04

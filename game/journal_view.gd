@@ -40,6 +40,8 @@ func journal_view() -> void:
 	var count := j.score if j.quest_day == day else 0
 	var can := count == j.goal(day) and not j.paid
 	var note := "Получено" if j.paid and j.quest_day == day else "+35"
+	if day%8 in [2,5] and count<j.goal(day):
+		note = "Играть"
 	hub_label(CLAIM_TASK,"%s · %d/%d · %s" % [Journal.QUESTS[day%8],count,j.goal(day),note],can)
 	label_at(Journal.WEEK[week%4],0,775,32,PAPER,720)
 	label_at("Товары за неделю · %d/120 · +100 и значок" % (j.weekly if week==j.week else 0),0,820,25,MUTED,720)

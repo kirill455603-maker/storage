@@ -43,7 +43,7 @@ func shrub(x: float, y: float) -> void:
 func depot_scene(rank_index: int, active: Array, factor := 1.0, at := Vector2(360, 496)) -> void:
 	var base := origin() + at - Vector2(360, 496) * factor
 	draw_set_transform(base, 0, Vector2.ONE * factor)
-	var night := smoothstep(-0.45, 0.45, -cos(world_time * TAU / 60))
+	var night := smoothstep(-0.45, 0.45, -cos(decor_time * TAU / 60))
 	var sky := Color("#81cdec").lerp(Color("#25335c"), night)
 	panel(Rect2(38, 334, 644, 323), sky, 28)
 	draw_circle(Vector2(594, 389), 35, PAPER)
@@ -75,14 +75,14 @@ func depot_scene(rank_index: int, active: Array, factor := 1.0, at := Vector2(36
 		for j in 3:
 			panel(Rect2(x + 11, 457 + 10 * j, 94, 8), Color("#7697aa"), 2)
 		for j in 3:
-			var bx := x + 23 + (j % 2) * 37 + 8 * sin(world_time*2 + i)
+			var bx := x + 23 + (j % 2) * 37 + 8 * sin(decor_time*2 + i)
 			var by := 529 - floori(j / 2.0) * 35
 			panel(Rect2(bx, by, 33, 32), PAINT[(i + j) % 6], 5)
 			panel(Rect2(bx + 12, by, 9, 12), PAPER, 1)
 		for k in 6:
 			var roller := Vector2(x+16+14*k,560)
 			draw_circle(roller,5,MUTED)
-			draw_line(roller,roller+Vector2(4,0).rotated(world_time*4),INK,2)
+			draw_line(roller,roller+Vector2(4,0).rotated(decor_time*4),INK,2)
 		if active[Depot.Decor.LIGHTS]:
 			lights(x + 20, 447, 4, 25)
 	panel(Rect2(left - 17, 562, width + 34, 13), Color("#172732"), 5)
@@ -96,7 +96,7 @@ func depot_scene(rank_index: int, active: Array, factor := 1.0, at := Vector2(36
 	if active[Depot.Decor.PLANTS]:
 		for x in [88, 140, 584, 634]:
 			shrub(x, 584)
-	var travel := world_time * 0.52
+	var travel := decor_time * 0.52
 	draw_set_transform(base + Vector2(360 - 230 * cos(travel), 592) * factor, 0, Vector2(1 if sin(travel) >= 0 else -1,1) * 1.65 * factor)
 	truck(Vector2.ZERO, MINT if active[Depot.Decor.VAN] else PAPER, INK)
 	if active[Depot.Decor.VAN]:

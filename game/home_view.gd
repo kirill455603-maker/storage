@@ -58,7 +58,7 @@ func cat_room() -> void:
 				for y in [390,509]:
 					panel(Rect2(540,y,105,19), c, 9)
 			3:
-				at.x += 25*sin(world_time*5)
+				at.x += 25*sin(decor_time*5)
 				draw_circle(at, 26, c)
 				draw_arc(at, 18, 0, PI, 16, PAPER, 4)
 			4:
@@ -72,7 +72,7 @@ func cat_room() -> void:
 	var age := world_time - visit_time
 	var interacting := age < 3 and depot.wear[group] >= 0
 	var cat := Vector2(335,548)
-	if interacting and group < 6:
+	if interacting and group < 6 and not campaign.reduced:
 		cat = cat.lerp(SPOTS[group] - Vector2(0,32), smoothstep(0,0.65,age) * (1-smoothstep(2.35,3,age)))
 		cat.y -= 27 * sin(PI * clampf(age/0.65,0,1))
 		if group in [2,3,4]:
@@ -80,7 +80,7 @@ func cat_room() -> void:
 	var pose := 0
 	if interacting:
 		pose = [2,0,6,3,4,6,1,1,1][group]
-	kitten(cat, 151, pose, 0.22*sin(world_time*3))
+	kitten(cat, 151, pose, 0.22*sin(decor_time*3))
 	if campaign.journal.days >= 7:
 		for x in [-24,0,24]:
 			star(cat+Vector2(x,-76),17,GOLD)

@@ -202,6 +202,7 @@ func sparks(at: Vector2, t: float, color: Color) -> void:
 
 
 var world_time := 0.0
+var decor_time := 0.0
 var particles := true
 
 
@@ -218,7 +219,7 @@ func warehouse_lane() -> void:
 		var lamp := Vector2(x + 79, 1107)
 		draw_line(lamp - Vector2(7,0), lamp + Vector2(7,0), PAPER, 3)
 		draw_colored_polygon(PackedVector2Array([lamp - Vector2(6,0),lamp + Vector2(6,0),lamp + Vector2(19,26),lamp + Vector2(-19,26)]),Color(1,0.87,0.52,0.13))
-	var phase := fmod(world_time, 20.0)
+	var phase := fmod(decor_time, 20.0)
 	var pos := Vector2(360 - 286 * cos(phase * PI / 10), 1123)
 	draw_set_transform(origin() + pos, 0, Vector2(1 if phase < 10 else -1, 1))
 	panel(Rect2(-18,-14,21,21), INK, 4, GOLD, 2)

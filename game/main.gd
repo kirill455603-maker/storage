@@ -210,6 +210,7 @@ func _animate_space() -> void:
 	if idle >= 11 and idle < 11.15 and not album and not choosing and not helping:
 		react(7, "Эта коробка подозрительно шуршит…")
 	world_time = now
+	decor_time = 0.0 if campaign.reduced else now
 	if audio_started:
 		var tune := 1 if home or album or diary else 2 if playing or _in_race() else 4 if shift.finished() else 3 if shift.level >= 30 and shift.level < 40 else 0
 		sound.transition(tune)
@@ -219,10 +220,10 @@ func _animate_space() -> void:
 	if source != NONE:
 		tilt *= 0.48
 	if playing and world_time >= deadline:
-		playing = false
+		close_bonus()
 		react(0,"Вернёмся к заказу",true)
 		_cancel()
-	if home or (choosing and tab == Tab.DEPOT) or album or (not choosing and not collection and not helping):
+	if playing or home or (choosing and tab == Tab.DEPOT) or album or (not choosing and not collection and not helping):
 		queue_redraw()
 
 
@@ -293,7 +294,7 @@ func _action_at(pos: Vector2) -> int:
 	if playing:
 		if EXIT_GAME.has_point(pos):
 			return 401
-		if mode == 0 and Rect2(204,319,312,62).has_point(pos):
+		if mode in [0,4] and Rect2(204,319,312,62).has_point(pos):
 			return 402
 		for i in 16:
 			if cell(i).has_point(pos):
@@ -532,6 +533,9 @@ func _activate(action: int) -> void:
 					_save()
 					sound.play("reward")
 					return
+				elif campaign.economy.day%8 in [2,5] and (j.quest_day!=campaign.economy.day or not j.paid):
+					diary = false
+					start_game(1 if campaign.economy.day%8==2 else 4)
 			_: viewed = action-510
 		sound.play("tap")
 		return
@@ -539,12 +543,20 @@ func _activate(action: int) -> void:
 		if action == 400:
 			start_game()
 		elif action == 401:
-			playing = false
+			close_bonus()
 		elif action == 402:
+			if mode==4:
+				grid = [5,9,8,1,2]
+				kitten_slot = 0
 			opened.clear()
 			notice = ""
 		elif pick_cell(action-410):
-			playing = false
+			close_bonus()
+			if from_calendar:
+				campaign.journal.track(campaign,2 if mode==1 else 5)
+				_save()
+				sound.play("reward")
+				return
 			if shift.level not in campaign.helped:
 				campaign.helped.append(shift.level)
 				campaign.journal.track(campaign,5)
@@ -804,6 +816,12 @@ func _input(event: InputEvent) -> void:
 		_drag(event.position - origin())
 
 
+func close_bonus() -> void:
+	playing = false
+	if from_calendar:
+		diary = true
+
+
 func go_back() -> void:
 	_cancel()
 	if loading_truck:
@@ -815,7 +833,7 @@ func go_back() -> void:
 	elif diary:
 		_activate(500)
 	elif playing:
-		playing = false
+		close_bonus()
 	elif home:
 		home = false
 	elif album:
@@ -1067,7 +1085,7 @@ func _draw() -> void:
 	if choosing:
 		draw_hub()
 		if tab == Tab.DEPOT and section != Section.MEDALS:
-			kitten(Vector2(210+110*sin(world_time*0.68),605),87,3,0.43*sin(world_time*7))
+			kitten(Vector2(210+110*sin(decor_time*0.68),605),87,3,0.43*sin(decor_time*7))
 		if _in_race():
 			var route := campaign.economy.routes[course]
 			drive_board(route, effect_time)
@@ -1520,7 +1538,7 @@ func _docks() -> void:
 			draw_circle(Vector2(57 + i * 27, y), 4, Color("#6a8a99"))
 	for x in [75, 268]:
 		for i in 2:
-			var point := Vector2(x + i * 13 + fmod(world_time * 32, 13), 1035)
+			var point := Vector2(x + i * 13 + fmod(decor_time * 32, 13), 1035)
 			draw_polyline(PackedVector2Array([point + Vector2(-6, -11), point + Vector2(4, 0),
 					point + Vector2(-6, 11)]), Color("#7592a2"), 4, true)
 	if shift.item_at(Shift.INTAKE) == Shift.EMPTY or shift.intake_full():

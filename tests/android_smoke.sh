@@ -63,6 +63,10 @@ adb shell dumpsys package "$pkg" | grep -F 'versionCode=20 '
 adb shell am wait-for-broadcast-idle
 
 launch_game() {
+    adb logcat -d -s godot | grep "Warehouse profile:" > "$RUNNER_TEMP/last-profile" || true
+    if [[ -s "$RUNNER_TEMP/last-profile" ]]; then
+        cat "$RUNNER_TEMP/last-profile" >> build/profile.log
+    fi
     adb logcat -c
     adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg"
     for attempt in {1..60}; do
@@ -498,3 +502,7 @@ capture tall-phone
 adb shell wm size 960x1280
 sleep 5
 capture wide-screen
+adb logcat -d -s godot | grep "Warehouse profile:" >> build/profile.log || true
+if [[ -s build/profile.log ]]; then
+    cat build/profile.log
+fi

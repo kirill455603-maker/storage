@@ -48,6 +48,14 @@ func record() -> void:
 	view.choosing = false
 	view.save_path = ""
 	await truck_frames()
+	for event in [4,5]:
+		view.start_game(event)
+		view.queue_redraw()
+		await RenderingServer.frame_post_draw
+		var still := root.get_texture().get_image()
+		if still.save_png("res://build/loading/event-%d.png" % event) != OK:
+			quit(1)
+			return
 	quit()
 
 
