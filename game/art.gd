@@ -3,7 +3,7 @@ extends Control
 # All coordinates are in the 720 × 1280 design space.
 const INK := Color("#102534")
 const PAPER := Color("#fff4d9")
-const MUTED := Color("#aac5ce")
+const MUTED := Color("#c5dae0")
 const MINT := Color("#66f2bd")
 const GOLD := Color("#ffcd68")
 const PAINT := [Color("#ff8969"), Color("#61ccf7"), Color("#ffd45e"), Color("#b799ff"), Color("#76dc92"), Color("#ff90bf")]
@@ -15,6 +15,25 @@ var bold := FontVariation.new()
 func _ready() -> void:
 	bold.base_font = ThemeDB.fallback_font
 	bold.variation_embolden = 0.65
+	if OS.has_feature("android"):
+		resized.connect(fit_screen)
+		fit_screen.call_deferred()
+
+
+static func safe_transform(canvas: Vector2, usable: Rect2) -> Transform2D:
+	var ratio := minf(1.0, minf(usable.size.x/720.0, usable.size.y/1280.0))
+	return Transform2D(0.0, Vector2.ONE * ratio, 0.0, usable.get_center() - canvas * ratio * 0.5)
+
+
+func fit_screen() -> void:
+	var area := Rect2(DisplayServer.get_display_safe_area())
+	if not area.has_area():
+		return
+	var usable := Rect2(Vector2.ZERO,size).intersection(get_viewport().get_screen_transform().affine_inverse() * area)
+	if usable.has_area():
+		var fit := safe_transform(size, usable)
+		scale = fit.get_scale()
+		position = fit.origin
 
 
 func origin() -> Vector2:
@@ -85,7 +104,7 @@ func crate(kind: int, center: Vector2, marked := false) -> void:
 			draw_circle(center + Vector2(x, y), 3, PIGMENT[kind])
 	panel(Rect2(center + Vector2(-14, -56), Vector2(28, 15)), Color(1, 1, 1, 0.45), 2)
 	panel(Rect2(center + Vector2(-14, 33), Vector2(28, 13)), Color(1, 1, 1, 0.35), 2)
-	symbol(kind, center + Vector2(0, -4))
+	symbol(kind, center + Vector2(0, -4), 1.17)
 	if marked:
 		panel(Rect2(center - Vector2(60, 62), Vector2(120, 124)), Color.TRANSPARENT, 20, MINT, 6)
 		var badge := center + Vector2(41, -42)
@@ -146,38 +165,6 @@ func background(gold_theme: bool, theme: Array) -> void:
 		draw_line(Vector2(x, 0), Vector2(x, size.y), Color(1, 1, 1, 0.05), 4)
 		for y in range(32, int(size.y), 68):
 			draw_circle(Vector2(x, y), 3, Color(1, 1, 1, 0.12))
-
-
-func dispatch_effect(cargo: Array, t: float, paint := MINT, streak_color := MINT) -> void:
-	# Boxes lift off in sequence, converge at the truck, then leave the dock.
-	var stop := Vector2(360 + 500 * pow(maxf(0, (t - 0.62) / 0.38), 2), 636)
-	for i in cargo.size():
-		var progress := clampf((t - i * 0.016) / 0.45, 0, 1)
-		if progress >= 1:
-			continue
-		var p: Vector2 = cargo[i][0].lerp(stop, progress)
-		p.y -= sin(progress * PI) * 116
-		var scale_factor := 1.0 - progress * 0.7
-		var kind: int = cargo[i][1]
-		var side := 100 * scale_factor
-		panel(Rect2(p - Vector2.ONE * side / 2, Vector2.ONE * side), PAINT[kind], 14, INK, 3)
-		symbol(kind, p, scale_factor)
-	if t > 0.34:
-		for i in 7:
-			var trail := stop + Vector2(-76 - fmod(i * 43 + t * 215, 210.0), i * 10 - 30)
-			draw_line(trail, trail + Vector2(36, 0), Color(streak_color, 0.42), 4, true)
-		for i in 3:
-			var p := stop + Vector2(-60, i * 13 - 15)
-			draw_line(p, p - Vector2(40 + i * 9, 0), streak_color, 5, true)
-		var zoom := 1.0 + 1.25 * smoothstep(0.34, 0.55, t)
-		stop.y -= 4 * sin(t * TAU * 4)
-		draw_set_transform(origin() + stop, 0, Vector2.ONE * zoom)
-		panel(Rect2(-33, 17, 74, 9), Color(0, 0, 0, 0.32), 5)
-		truck(Vector2.ZERO, paint, INK)
-		panel(Rect2(-27, -16, 31, 23), INK, 3)
-		tick(Vector2(-12, -4), paint, 0.76)
-		draw_circle(Vector2(30, 6), 3, PAPER)
-		draw_set_transform(origin())
 
 
 func confetti(t: float) -> void:

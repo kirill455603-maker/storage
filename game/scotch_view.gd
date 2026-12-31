@@ -190,3 +190,40 @@ func _grid() -> PackedInt32Array:
 			var i := row * 8 + col
 			indices.append_array(PackedInt32Array([i, i+1, i+8, i+1, i+9, i+8]))
 	return indices
+
+
+const DISPATCH := preload("res://game/dispatch.webp")
+const SPRITES := [Rect2(0,0,384,348),Rect2(385,0,383,348),Rect2(0,351,365,408),Rect2(366,351,402,408)]
+
+
+func shipment_sprite(index: int, at: Vector2, width: float) -> void:
+	var src: Rect2 = SPRITES[index]
+	var extent := src.size * width / src.size.x
+	draw_texture_rect_region(DISPATCH,Rect2(at-extent/2,extent),src)
+
+
+func dispatch_effect(cargo: Array, t: float, paint := MINT, streak_color := MINT) -> void:
+	var belt := smoothstep(0.54,0.78,t)
+	var away := smoothstep(0.78,1,t)
+	var point := Vector2(315 + 191*belt,612 - 22*sin(belt*PI))
+	panel(Rect2(95,690,508,32),INK,16,paint,3)
+	for i in 12:
+		var x := 114 + fmod(39*i+390*t,468.0)
+		draw_circle(Vector2(x,706),8,Color("#58778b"))
+		draw_circle(Vector2(x+2,704),4,PAPER)
+	if t < 0.78:
+		var frame := 0 if t < 0.33 else 1 if t < 0.48 else 2
+		shipment_sprite(frame,point,210 - 96*belt - 18*sin(PI*smoothstep(0.42,0.55,t)))
+		for i in cargo.size():
+			var u := clampf((t - i*0.012)/0.26,0,1)
+			if u < 1:
+				var p: Vector2 = cargo[i][0].lerp(point,u)
+				symbol(cargo[i][1],p-Vector2(0,112*sin(PI*u)),1.18-u)
+		if t > 0.25 and t < 0.62:
+			var leap := sin(PI*(t-0.25)/0.37)
+			kitten(Vector2(148+90*leap,587-91*leap),162*leap,3,leap)
+		if frame == 2:
+			sparks(point,(t-0.48)/0.30,streak_color)
+	if t >= 0.52:
+		var van := Vector2(846-293*smoothstep(0.52,0.74,t)+320*away,608+3*sin(48*t))
+		shipment_sprite(3,van,239)

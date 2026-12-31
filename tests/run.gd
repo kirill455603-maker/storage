@@ -20,7 +20,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var cases := [
-		movement, invalid_drop, reserve_capacity, topology, exact_group,
+		first_impression, movement, invalid_drop, reserve_capacity, topology, exact_group,
 		consistent_dispatch, restart, full_shift, input_events,
 		campaign_playthrough, saved_game, recovery, shift_menu,
 		dock_rules, hint_playthrough, undo_and_records, old_save, rewarded_ads, help_and_controls,
@@ -1714,4 +1714,28 @@ func extra_events() -> bool:
 		tap(v,v.cell(k^3))
 	check(not v.playing and v.campaign.helped.has(7) and v.campaign.economy.coins==initial_balance+20,"solve swaps")
 	v.free()
+	return true
+
+
+func first_impression() -> bool:
+	var game := Campaign.new()
+	game.economy.day = 15
+	var j := game.journal
+	check(j.objective(game)==6,"substitute before contours")
+	j.track(game,6,1)
+	game.cleared = 8
+	check(j.objective(game)==6 and j.score==1,"keep today's goal")
+	game.economy.day += 8
+	check(j.objective(game)==7,"contours available tomorrow")
+	var view = Main.instantiate()
+	view.save_path = ""
+	root.add_child(view)
+	for dims in [Vector2(720,1280),Vector2(720,1600),Vector2(960,1280)]:
+		var safe := Rect2(Vector2(0,52),dims-Vector2(0,106))
+		var fit = view.safe_transform(dims,safe)
+		for slot in 20:
+			var pos = view.center(slot)
+			var screen = fit*(pos+(dims-Vector2(720,1280))/2)
+			check(safe.has_point(screen) and view.slot_at(fit.affine_inverse()*screen-(dims-Vector2(720,1280))/2)==slot,"safe touch")
+	view.free()
 	return true

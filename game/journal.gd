@@ -18,6 +18,7 @@ var last := -1
 var coupons := 0
 var special := false
 var quest_day := -1
+var substitute := false
 var score := 0
 var paid := false
 var week := -1
@@ -61,13 +62,20 @@ func goal(day: int) -> int:
 	return (1+floori(day/8.0)%5) * (10 if day%8 == 6 else 1)
 
 
+func objective(game: RefCounted) -> int:
+	var date: int = game.economy.day
+	var replace: bool = substitute if quest_day == date else game.cleared < 8
+	return 6 if date%8 == 7 and replace else date%8
+
+
 func track(game: RefCounted, kind: int, amount := 1) -> void:
 	var day: int = game.economy.day
 	if quest_day != day:
 		quest_day = day
+		substitute = day%8 == 7 and game.cleared < 8
 		score = 0
 		paid = false
-	if day%8 == kind and not paid:
+	if objective(game) == kind and not paid:
 		score = mini(goal(day),score+amount)
 	var period: int = floori((day+3)/7.0)
 	if period != week:
@@ -81,15 +89,15 @@ func track(game: RefCounted, kind: int, amount := 1) -> void:
 
 
 func snapshot() -> Dictionary:
-	return {"days":days,"last":last,"coupons":coupons,"special":special,"quest_day":quest_day,"score":score,"paid":paid,"week":week,"weekly":weekly,"badges":badges}
+	return {"substitute":substitute,"days":days,"last":last,"coupons":coupons,"special":special,"quest_day":quest_day,"score":score,"paid":paid,"week":week,"weekly":weekly,"badges":badges}
 
 
 func restore(data: Variant) -> bool:
 	if not data is Dictionary:
 		return false
 	for key in snapshot():
-		var v = data.get(key)
-		if key in ["paid","special"]:
+		var v = data.get(key, false if key == "substitute" else null)
+		if key in ["paid","special","substitute"]:
 			if not v is bool:
 				return false
 		elif typeof(v) not in [TYPE_FLOAT,TYPE_INT] or not is_finite(v) or v != int(v) or v < (-1 if key in ["last","week","quest_day"] else 0) or v > 10000000:

@@ -377,6 +377,8 @@ func restore(data: Variant) -> bool:
 	levels = [int(mix[0]),int(mix[1]),int(mix[2])]
 	loading = data.get("loading",{}).duplicate(true) if data.get("loading") is Dictionary else {}
 	journal = diary
+	if not data.get("journal",{}).has("substitute") and data.cleared < 8 and diary.quest_day%8 == 7:
+		diary.substitute = true
 	helped = checked
 	ink = int(chosen)
 	theme = int(selected_theme)

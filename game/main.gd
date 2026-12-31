@@ -1,7 +1,7 @@
 extends "res://game/packing_view.gd"
 const NAMES := ["Обувь", "Посуда", "Книги", "Техника", "Цветы", "Подарки"]
-const SLOT := 126
-const FIRST := Vector2(108, 459)
+const SLOT := 132
+const FIRST := Vector2(96, 448)
 const INTAKE_CENTER := Vector2(180, 1031)
 const RESERVE_CENTER := Vector2(540, 1031)
 const ACTION := Rect2(220, 1143, 280, 100)
@@ -779,7 +779,7 @@ func _activate(action: int) -> void:
 				elif stamped:
 					react(1, "Я нашёл кое-что интересное!")
 				else:
-					react(1, "Мяу! Отличная работа!")
+					react(1, ["Лапка на месте!", "В путь!", "Мур-р, как быстро!", "Ещё одна?"][shift.completed-1])
 				if stamped:
 					sound.play("meow")
 				campaign.trained = true
@@ -790,7 +790,7 @@ func _activate(action: int) -> void:
 				sound.play("finish" if shift.finished() else "dispatch")
 				if shift.charged():
 					sound.play("reward")
-				_effect(3.2 if shift.finished() else 1.72 if stamped else 1.25 if shift.charged() else 0.84, campaign.last_gain)
+				_effect(3.2 if shift.finished() else 1.72 if stamped else 1.25 if shift.charged() else 1.18 if not shift.level and shift.completed == 1 else 0.9, campaign.last_gain)
 		Action.NEXT:
 			if not campaign.select(shift.level + 1):
 				page = floori(shift.level / float(PER_PAGE))
@@ -805,15 +805,21 @@ func _activate(action: int) -> void:
 	_save()
 
 
+func _local_point(point: Vector2) -> Vector2:
+	if OS.has_feature("android"):
+		point = get_global_transform().affine_inverse() * point
+	return point - origin()
+
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
-		_press(event.index, event.position - origin(), event.pressed, event.canceled)
+		_press(event.index, _local_point(event.position), event.pressed, event.canceled)
 	elif event is InputEventScreenDrag and event.index == pointer:
-		_drag(event.position - origin())
+		_drag(_local_point(event.position))
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		_press(MOUSE, event.position - origin(), event.pressed, event.canceled)
+		_press(MOUSE, _local_point(event.position), event.pressed, event.canceled)
 	elif event is InputEventMouseMotion and pointer == MOUSE:
-		_drag(event.position - origin())
+		_drag(_local_point(event.position))
 
 
 func close_bonus() -> void:
@@ -958,7 +964,7 @@ func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 		if not audio_started:
 			audio_started = true
 			sound.configure(campaign.music, campaign.sounds)
-		if shift.finished() and not cargo.is_empty():
+		if not cargo.is_empty():
 			_clear_effect()
 			queue_redraw()
 		pressed_action = _action_at(pos)
@@ -1112,8 +1118,10 @@ func _draw() -> void:
 	_floor()
 	_docks()
 	_button(ACTION, "Погрузка" if Packing.required(shift.level,shift.completed) else "Отправить", not shift.selected.is_empty())
-	_button(HINT, "Скрыть" if not advice.is_empty() else "Подсказка", practice == null and not _first_order() and shift.selected.is_empty())
-	_button(UNDO, "Назад · %d" % (shift.history.size() if practice == null else 0), practice == null and not shift.history.is_empty())
+	if not _first_order():
+		_button(HINT, "Скрыть" if not advice.is_empty() else "Подсказка", practice == null and not _first_order() and shift.selected.is_empty())
+	if not _first_order() or not shift.history.is_empty():
+		_button(UNDO, "Назад · %d" % (shift.history.size() if practice == null else 0), practice == null and not shift.history.is_empty())
 	for slot in Shift.SIZE + 2:
 		var item := shift.item_at(slot)
 		if slot == Shift.INTAKE and shift.intake_full():
@@ -1188,15 +1196,18 @@ func _draw() -> void:
 					var marker := center(slot) + Vector2(-40, -40)
 					draw_circle(marker, 19, INK)
 					bolt(marker, GOLD, 0.8)
+		for free in Shift.SIZE:
+			if shift.can_move(source,free) and (practice == null or free == LESSON[step][1]):
+				panel(Rect2(center(free)-Vector2.ONE*55,Vector2.ONE*110),Color(MINT,0.07),16,Color(MINT,0.36),3)
 		var target := slot_at(finger)
 		if shift.can_move(source, target) and (practice == null or target == LESSON[step][1]):
-			panel(Rect2(center(target) - Vector2(59, 59), Vector2(118, 118)),
+			panel(Rect2(center(target) - Vector2(62, 62), Vector2(124, 124)),
 					Color(0.4, 1, 0.7, 0.2), 14, GOLD if shift.can_swap(source, target) else MINT, 6)
 			var destination := shift.landing_slot(source, target)
 			if destination != target:
 				guide_arrow(center(target), center(destination))
 		elif target != NONE and target != source:
-			panel(Rect2(center(target) - Vector2(59, 59), Vector2(118, 118)),
+			panel(Rect2(center(target) - Vector2(62, 62), Vector2(124, 124)),
 					Color(1, 0.3, 0.2, 0.18), 16, PAINT[0], 5)
 		var lift := _lifted_position(finger)
 		var shadow := lift + Vector2(tilt * 95, 19)
@@ -1292,7 +1303,7 @@ func _overlay() -> void:
 			dispatch_effect(cargo, t, Color("#27d8de") if campaign.depot.enabled[Depot.Decor.VAN] else trail, trail)
 			if practice == null and not stamped:
 				express_toast(t)
-		if stamped and not shift.finished():
+		if stamped and not shift.finished() and t >= 0.64:
 			cat_jump(t)
 		elif shift.finished():
 			if effect_time < 1.61:
@@ -1311,6 +1322,13 @@ func _overlay() -> void:
 				return
 			t = (effect_time-1.61)/0.84
 	if gain != 0:
+		if not cargo.is_empty() and not shift.finished():
+			t = smoothstep(0.68,1.0,t)
+			if t <= 0:
+				return
+			for i in 3:
+				var u := clampf(t*1.35 - i*0.16,0,1)
+				coin(Vector2(368,602).lerp(Vector2(454,49),u)+Vector2(90*sin(PI*u),0),18-5*u)
 		var y := 202.0 - 76.0 * sin(t * PI * 0.5)
 		panel(Rect2(430, y - 28, 147, 56), INK, 24, GOLD, 2)
 		coin(Vector2(458, y), 17)
@@ -1326,7 +1344,7 @@ func _header() -> void:
 		hub_label(WALLET, "Пропустить", false)
 		hub_label(GUIDE, "?", false)
 		return
-	panel(MENU, Color("#204659"), 22, MINT if campaign.depot.enabled[Depot.Decor.SIGN] else Color.TRANSPARENT, 3)
+	panel(MENU, Color("#15384b"), 25, MINT if campaign.depot.enabled[Depot.Decor.SIGN] else Color.TRANSPARENT, 3)
 	living_cat(Vector2(68, 54), 96, stamped or shift.trail_ready())
 	panel(Rect2(24, 88, 88, 29), INK, 13)
 	label_at("Скотч", 24, 110, 21, GOLD, 88)
@@ -1336,7 +1354,7 @@ func _header() -> void:
 		label_at(words[0], 114, 43, 21, INK, 230)
 		label_at(words[1], 114, 68, 21, INK, 230)
 	else:
-		label_at("Склад на смене", 111, 55, 27, PAPER)
+		label_at(shift.layout.title, 112, 55, 28, PAPER, 232)
 	label_at("Смена %d / %d" % [shift.level + 1, Campaign.COUNT], 111, 104 if speaking() else 91, 22 if speaking() else 26, GOLD)
 	for y in [49, 63, 77]:
 		panel(Rect2(352, y, 35, 5), PAPER, 2)
@@ -1447,6 +1465,8 @@ func _floor() -> void:
 		hint = "Передвиньте чашку к книге"
 	elif shift.level == 0 and shift.completed == 1 and shift.chain() == 1 and shift.on_pace():
 		hint = "Уложитесь в 3 хода для обмена"
+	elif shift.level in [2,3,4] and shift.moves == 0:
+		hint = ["Обойдите две закрытые клетки", "Оставьте свободный проход к центру", "Уберите лишнюю коробку в запас"][shift.level-2]
 	elif shift.level == 1 and shift.moves == 0:
 		hint = "Чашку в запас — за ней нужная книга"
 	elif shift.level == 1 and shift.reserve == Shift.Item.CUP and shift.completed == 0 and shift.board[6] == Shift.Item.SHOES and shift.cursor == 1:
@@ -1496,12 +1516,12 @@ func _floor() -> void:
 		else:
 			hint = "Бонус Скотча · Соберите заказ на лапках"
 	label_at(hint, 0, 365, 26 if hint.length() > 35 else 30, MINT if ready_to_send else MUTED, 720, false)
-	panel(Rect2(26, 390, 668, 535), Color("#091c29"), 27)
+	panel(Rect2(18, 390, 684, 535), Color("#091c29"), 27)
 	var chapter_color: Color = [Color("#396679"),Color("#3a7466"),Color("#795060"),Color("#464c7d"),Color("#327c96"),Color("#906750"),Color("#476681"),Color("#427575"),Color("#86548d"),Color("#987537")][floori(shift.level/10.0)]
-	panel(Rect2(26, 377, 668, 538), chapter_color, 27, Color("#587c8a"), 3)
+	panel(Rect2(18, 377, 684, 538), chapter_color, 27, Color("#587c8a"), 3)
 	for slot in Shift.SIZE:
 		var pos := center(slot)
-		var rect := Rect2(pos - Vector2(59, 59), Vector2(118, 118))
+		var rect := Rect2(pos - Vector2(62, 62), Vector2(124, 124))
 		if slot in shift.layout.blocked:
 			panel(rect, INK, 14)
 			for offset in [-32, 32]:
