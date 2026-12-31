@@ -47,6 +47,16 @@ func record() -> void:
 	view.home = false
 	view.choosing = false
 	view.save_path = ""
+	for n in [1,4,10,18,26,34]:
+		view.campaign.cleared = n
+		view.campaign.select(n)
+		view.shift.expand_to(view.campaign.rank())
+		view.queue_redraw()
+		await RenderingServer.frame_post_draw
+		var floor_image := root.get_texture().get_image()
+		if floor_image.save_png("res://build/loading/floor-%03d.png" % (n+1)) != OK:
+			quit(1)
+			return
 	await truck_frames()
 	for event in [4,5]:
 		view.start_game(event)
@@ -91,6 +101,7 @@ func truck_frames() -> void:
 	for n in preload("res://game/packing.gd").INTRO:
 		view.campaign.cleared = n
 		view.campaign.select(n)
+		view.shift.expand_to(view.campaign.rank())
 		for j in 2:
 			for k in 80:
 				if not view.shift.selected.is_empty():

@@ -40,13 +40,13 @@ cp "$RUNNER_TEMP/production.cfg" export_presets.cfg
 # Isolate preview installs from previously distributed APKs and future store builds.
 tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
 "$tools/aapt" dump badging build/warehouse-unsigned.apk > "$RUNNER_TEMP/production.info"
-grep -F "package: name='com.kirill455603.warehouseshift' versionCode='22'" "$RUNNER_TEMP/production.info"
+grep -F "package: name='com.kirill455603.warehouseshift' versionCode='23'" "$RUNNER_TEMP/production.info"
 if "$tools/apksigner" verify build/warehouse-unsigned.apk 2> /dev/null; then exit 1; fi
-package=com.kirill455603.warehouseshift.preview.v22
+package=com.kirill455603.warehouseshift.preview.v23
 build_preview() {
     local project=$1 output=$2 code=$3
     sed -i -e "s/^package\/unique_name=.*/package\/unique_name=\"$package\"/" \
-        -e 's/^package\/name=.*/package\/name="Склад · 1.2"/' "$project/export_presets.cfg"
+        -e 's/^package\/name=.*/package\/name="Склад · 1.3"/' "$project/export_presets.cfg"
     godot --headless --path "$project" --import
     godot --headless --path "$project" --export-debug Android "$output"
     "$tools/apksigner" verify --print-certs "$output" > "$output.certs"
@@ -56,12 +56,12 @@ build_preview() {
 }
 baseline="$RUNNER_TEMP/warehouse-0.19.0.apk"
 candidate="$PWD/build/warehouse-preview.apk"
-build_preview "$PWD" "$candidate" 22
+build_preview "$PWD" "$candidate" 23
 # Separate package for the upgrade pair so the clean-install test stays intact.
 package="$package.upgrade"
 build_preview "$PWD/.baseline" "$baseline" 19
 upgrade="$RUNNER_TEMP/warehouse-upgrade.apk"
-build_preview "$PWD" "$upgrade" 22
+build_preview "$PWD" "$upgrade" 23
 cmp "$baseline.digest" "$upgrade.digest"
 cmp "$candidate.digest" "$upgrade.digest"
 echo 'Verified matching signing certificates for both test packages'

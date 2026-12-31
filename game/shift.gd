@@ -18,15 +18,40 @@ var dimensions: Vector2i = FLOORS[0]
 var pallets := []
 var turns := 0
 var bundle := [Vector2i.ZERO]
-const SHAPES := [
-	[Vector2i.ZERO],
-	[Vector2i.ZERO, Vector2i.RIGHT],
-	[Vector2i.ZERO, Vector2i.RIGHT, Vector2i.DOWN],
-	[Vector2i.ZERO, Vector2i.RIGHT, Vector2i(2,0), Vector2i(1,1)],
-	[Vector2i.ZERO, Vector2i.RIGHT, Vector2i(1,1), Vector2i(2,1), Vector2i(3,1)],
-	[Vector2i.ZERO, Vector2i.RIGHT, Vector2i(2,0), Vector2i.DOWN, Vector2i(1,1), Vector2i(2,1)],
-	[Vector2i.ZERO, Vector2i.RIGHT, Vector2i(2,0), Vector2i(3,0), Vector2i.DOWN, Vector2i(1,1), Vector2i(2,1)]
+# Rows are separated by a slash. Read each shape in connected order so
+# every prefix, including the saved pallet, can be validated independently.
+const PATTERNS := [
+	[], ["#"], ["##"], ["##/#.", "###"],
+	["####", "##/##", "###/.#.", "#../###", "..#/###", ".##/##.", "##./.##"],
+	["###/#.#", ".#./###/.#.", "###/.#./.#.", "#../#../###", "##./.##/..#",
+	 "##/##/#.", "####/.#..", ".##/##./.#."],
+	["###/###", "####/#..#", "###/.#./.##", "##./.##/.##", "####/.##.", "#.../####/...#"],
+	["####/###.", "###/#.#/#.#", ".#./###/.#./.##", "####/.#../.##.", "##../.##./..##/...#", "####/#..#/...#"]
 ]
+static var shapes := []
+
+
+static func _parse_shape(pattern: String) -> Array:
+	var pending := []
+	var rows := pattern.split("/")
+	for y in rows.size():
+		for x in rows[y].length():
+			if rows[y][x] == "#":
+				pending.append(Vector2i(x,y))
+	var anchor: Vector2i = pending.front()
+	var shape := [Vector2i.ZERO]
+	pending.pop_front()
+	for i in range(pattern.length()):
+		if i >= shape.size():
+			break
+		for dir in [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]:
+			var next: Vector2i = shape[i] + dir
+			if next + anchor in pending:
+				shape.append(next)
+				pending.erase(next + anchor)
+	assert(pending.is_empty())
+	return shape
+
 const EMPTY := -1
 
 const S := Item.SHOES
@@ -346,14 +371,118 @@ var free_hint := 0
 var scanned := false
 var sealed := false
 var level: int
-var layout: Dictionary:
-	get:
-		return LEVELS[level]
 var completed := 0
 var cursor := 0
 var reserve := EMPTY
 var board: Array[int] = []
 var selected: Array[int] = []
+
+# A plan belongs to a run. Replaying a shift uses the current building, but
+# upgrading another shift cannot change an order that is already in progress.
+static var plans := {}
+var plan_rank := 0
+var layout: Dictionary
+
+
+func set_plan(value: int) -> void:
+	plan_rank = value if level > 0 else 0
+	if plan_rank == 0:
+		layout = LEVELS[level]
+		return
+	var key := Vector2i(level, plan_rank)
+	if not plans.has(key):
+		plans[key] = _make_plan(FLOORS[plan_rank])
+	layout = plans[key]
+
+
+func _make_plan(size: Vector2i) -> Dictionary:
+	var data: Dictionary = LEVELS[level].duplicate(true)
+	# Traverse every row or column in alternating directions. Cropping a
+	# contiguous section of this walk always leaves a connected target.
+	var walk := []
+	var vertical := level % 2 == 0
+	var across := size.y if vertical else size.x
+	var lines := size.x if vertical else size.y
+	for line in lines:
+		for i in across:
+			var u := i if line % 2 == 0 else across - 1 - i
+			var pos := Vector2i(line,u) if vertical else Vector2i(u,line)
+			if level % 4 < 2:
+				pos.x = size.x - 1 - pos.x
+			if level % 8 < 4:
+				pos.y = size.y - 1 - pos.y
+			walk.append(indices[pos])
+	var barriers: int = data.blocked.size()
+	data.blocked = []
+	for i in barriers:
+		var cell = walk.pop_front() if i % 2 == 0 else walk.pop_back()
+		data.blocked.append(cell)
+	if data.has("rotor"):
+		# Keep the platform clear of the barriers and preserve its geometry.
+		var delta := size / 2 - positions[data.rotor[1]]
+		for i in data.rotor.size():
+			data.rotor[i] = indices[positions[data.rotor[i]] + delta]
+	if data.has("scanner"):
+		data.scanner = walk[1]
+	if data.has("seal"):
+		data.seal = walk[-2]
+	var extra: int = [0,2,3,4,6,9,15][plan_rank]
+	var width := ceili(walk.size() / 5.0)
+	var stock: Array = data.start.values()
+	data.start = {}
+	data.queue = []
+	data.paths = []
+	data.limits = []
+	var batches := []
+	for j in 5:
+		var order_data: Array = data.orders[j]
+		var count: int = order_data.reduce(func(a,b): return a+b)
+		var total := maxi(width, count + extra)
+		for k in range(count,total):
+			order_data[(level + j + k) % order_data.size()] += 1
+		# Five overlapping windows cover the whole walk. Alternate ends on
+		# mirror shifts so successive orders use opposite sides of the floor.
+		var section: int = [0,4,1,3,2][j] if data.has("mirror") else j
+		var first := clampi(roundi((section + 0.5)*walk.size()/5.0 - total/2.0), 0, walk.size()-total)
+		if section == 0:
+			first = 0
+		elif section == 4:
+			first = walk.size()-total
+		var path := walk.slice(first,first+total)
+		if data.has("mirror") and j % 2:
+			path.reverse()
+		data.paths.append(path)
+		data.limits.append(EXPRESS[level][j] + 3*(total-count) + 1)
+		batches.append(order_data.duplicate())
+	# Allocate the original stock against the earliest orders that need it.
+	# Stage part of the additional volume on shelves throughout the building.
+	for kind in stock:
+		for batch in batches:
+			if batch[kind] > 0:
+				batch[kind] -= 1
+				break
+	for j in 5:
+		var batch: Array = batches[j]
+		var staged := 0
+		while batch.max() > 0:
+			for i in batch.size():
+				var kind: int = (level + j + i) % batch.size()
+				if batch[kind] == 0:
+					continue
+				batch[kind] -= 1
+				if staged < plan_rank and stock.size() < floori(walk.size()*0.26):
+					stock.append(kind)
+					staged += 1
+				else:
+					data.queue.append(kind)
+	# Keep the introductory cup as the first delivery in shift two.
+	if level == 1 and C in data.queue:
+		data.queue.erase(C)
+		data.queue.push_front(C)
+	for i in stock.size():
+		var index := floori((i+0.5)*walk.size()/stock.size())
+		data.start[walk[index]] = stock[i]
+	return data
 
 
 func _init(index := 0) -> void:
@@ -361,11 +490,14 @@ func _init(index := 0) -> void:
 	reset()
 
 
-func expand_to(value: int) -> void:
+func expand_to(value: int, fresh := true) -> void:
 	if value <= rank:
 		return
 	rank = value
 	dimensions = FLOORS[rank]
+	if fresh and moves == 0 and completed == 0 and cursor == 0:
+		reset()
+		return
 	while board.size() < dimensions.x * dimensions.y:
 		board.append(EMPTY)
 	for step in history:
@@ -417,34 +549,32 @@ func _next_bundle() -> Array:
 	var space: int = board.count(EMPTY) - layout.blocked.size() - int(reserve != EMPTY)
 	var limit := mini(rank + 1, mini(space, layout.queue.size() - cursor))
 	# Keep the introductory lesson playable on replays.
-	if level == 0:
-		return SHAPES[0]
-	# Alternate the largest loads with smaller bars, corners and T pieces.
+	if level == 0 or limit < 2:
+		return shapes[1][0]
+	# Mix shapes without rerolling when a player reloads or undoes a move.
+	var roll := absi(hash(Vector2i(level,cursor)))
 	if cursor > 0 and limit >= 4:
-		limit = mini(limit, [rank + 1, 4, 3, 5][(cursor + level) % 4])
+		limit = mini(limit, [rank + 1,4,3,5,4,6,rank+1][roll % 7])
 	if limit > 3 and layout.queue.size() - cursor == limit + 1:
 		limit -= 1
-	for count in range(limit, 1, -1):
-		var shape: Array = SHAPES[count - 1]
-		if count == 4 and (level + cursor) % 3 == 0:
-			shape = [Vector2i.ZERO, Vector2i.RIGHT, Vector2i.DOWN, Vector2i(1,1)]
-		elif count == 4 and (level + cursor) % 3 == 1:
-			shape = [Vector2i.ZERO, Vector2i.RIGHT, Vector2i(2,0), Vector2i(3,0)]
-		elif count == 4 and (level + cursor) % 5 == 0:
-			shape = [Vector2i.ZERO, Vector2i.RIGHT, Vector2i(1,1), Vector2i(2,1)]
-		if (cursor + completed) % 2:
-			shape = shape.map(func(v): return Vector2i(v.y, v.x))
-		for rotation in 4:
-			for target in board.size():
-				if not destinations(target, shape).is_empty():
-					for i in turns:
-						shape = _rotated(shape)
-					return shape
-			shape = _rotated(shape)
-	return SHAPES[0]
+	for count in range(limit,1,-1):
+		var variants: Array = shapes[count]
+		for attempt in variants.size():
+			var shape: Array = variants[((roll >> 5) + attempt) % variants.size()]
+			for rotation in 4:
+				for target in board.size():
+					if board[target] != EMPTY or target in layout.blocked:
+						continue
+					if not destinations(target, shape).is_empty():
+						for i in turns:
+							shape = _rotated(shape)
+						return shape
+				shape = _rotated(shape)
+	return shapes[1][0]
 
 
 func reset() -> void:
+	set_plan(rank)
 	turns = 0
 	pallets.clear()
 	last_slot = EMPTY
@@ -526,7 +656,7 @@ func can_move(source: int, target: int) -> bool:
 
 
 func express_limit() -> int:
-	return 0 if finished() else EXPRESS[level][completed]
+	return 0 if finished() else layout.get("limits", EXPRESS[level])[completed]
 
 
 func on_pace() -> bool:
@@ -666,6 +796,8 @@ func undo() -> bool:
 
 
 func route() -> Array:
+	if plan_rank > 0:
+		return layout.paths[mini(completed,4)]
 	var base: Array = ROUTES[level]
 	if not layout.has("mirror") or completed % 2 == 0:
 		return base
@@ -702,7 +834,7 @@ func dock_item() -> int:
 func target_moves() -> int:
 	# A full express route should also qualify for the shift's move star.
 	var budget := 0
-	for limit in EXPRESS[level]:
+	for limit in layout.get("limits", EXPRESS[level]):
 		budget += limit
 	return maxi(2 * (layout.start.size() + layout.queue.size()), budget) + move_bonus
 
@@ -730,7 +862,7 @@ func dual() -> bool:
 
 
 func stencil() -> bool:
-	return layout.get("mode", "") in ["zone", "sort", "scan_zone", "scan_sort"]
+	return plan_rank > 0 or layout.get("mode", "") in ["zone", "sort", "scan_zone", "scan_sort"]
 
 
 func sorting() -> bool:
@@ -778,12 +910,24 @@ func trail_ready() -> bool:
 		return false
 	var cells := trail()
 	if stencil():
-		return last_slot == cells[0]
+		return last_slot == cells[0] or cells[0] in pallet_at(last_slot)
 	return cells.size() == selected.size() and cells.all(func(slot): return slot in selected)
 
 
 func print_count() -> int:
 	return (prints & 1) + ((prints >> 1) & 1) + ((prints >> 2) & 1)
+
+
+# Show exactly which goods already count towards the marked area.
+func packed_quantities() -> Array:
+	var packed := order().duplicate()
+	packed.fill(0)
+	for cell in footprint():
+		var kind := board[cell]
+		var required := required_at(cell)
+		if kind != EMPTY and (required == EMPTY or required == kind):
+			packed[kind] += 1
+	return packed
 
 
 func _matching(cells: Array[int]) -> Array[int]:
@@ -861,7 +1005,7 @@ func _suggest() -> Array[int]:
 			if board[slot] != EMPTY:
 				return [slot, pad]
 	# Prefer an immediate dispatch over rebuilding a different group.
-	if not layout.has("rotor") and not intake_full() and item_at(INTAKE) != EMPTY:
+	if plan_rank == 0 and not layout.has("rotor") and not intake_full() and item_at(INTAKE) != EMPTY:
 		var trial := board.duplicate()
 		for slot in board.size():
 			if not can_move(INTAKE, slot):
@@ -875,12 +1019,12 @@ func _suggest() -> Array[int]:
 				trial[cell] = EMPTY
 	# Collect missing goods before sorting the platform. Otherwise each
 	# intake can undo the placement of up to four correctly sorted crates.
-	if layout.has("rotor") and not intake_full() and item_at(INTAKE) != EMPTY:
+	if (plan_rank > 0 or layout.has("rotor")) and not intake_full() and item_at(INTAKE) != EMPTY:
 		for kind in order().size():
 			if board.count(kind) + int(reserve == kind) < order()[kind]:
 				return [INTAKE, _free_except(EMPTY)]
 	# Park the extra mug so the book behind it can complete the left cluster.
-	if level == 1 and moves == 0 and board[6] == S:
+	if plan_rank == 0 and level == 1 and moves == 0 and board[6] == S:
 		return [INTAKE, RESERVE]
 	var path := route()
 	if level == 0:
@@ -969,6 +1113,13 @@ const ROUTE_NAMES := ["Старт","Петля","Ворота","Разъезд",
 
 
 static func _static_init() -> void:
+	for patterns in PATTERNS:
+		var group := []
+		for pattern in patterns:
+			var shape := _parse_shape(pattern)
+			assert(shape.size() == shapes.size())
+			group.append(shape)
+		shapes.append(group)
 	for size in FLOORS:
 		for y in size.y:
 			for x in size.x:

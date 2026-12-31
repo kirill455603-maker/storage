@@ -44,7 +44,7 @@ until timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; d
 done
 adb shell input keyevent 82
 apk=build/warehouse-preview.apk
-pkg=com.kirill455603.warehouseshift.preview.v22
+pkg=com.kirill455603.warehouseshift.preview.v23
 # Finish display configuration before installing the game. A density change
 # during engine startup can recreate the Android activity.
 adb shell wm size 720x1280
@@ -59,7 +59,7 @@ adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 adb install --no-incremental --no-streaming "$apk"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=22 '
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=23 '
 adb shell am wait-for-broadcast-idle
 
 launch_game() {
@@ -179,7 +179,7 @@ finish_shift() {
     sleep 2
     # Use the nearest empty row for the baseline, the L for the candidate.
     for y in 837 585; do
-        if [[ $pkg == *.v22 && $y == 837 ]]; then
+        if [[ $pkg == *.v23 && $y == 837 ]]; then
             sleep 1
             capture scotch-trail
             receive 234 585
@@ -246,13 +246,13 @@ capture second-start
 receive 540 1031
 wait_for_color 540 1031 61ccf7
 capture second-reserve
-receive 108 459
+python3 tests/android_dock.py first
 wait_for_color 262 1193 66f2bd
 capture second-ready
 dispatch
 # Complete shift two via ordinary drags and open the first gold dock.
-python3 tests/android_dock.py
-wait_for_color 180 1031 61ccf7
+python3 tests/android_dock.py dock
+wait_for_color 180 1031 ff8969
 capture third-dock
 adb shell am force-stop "$pkg"
 launch_game
@@ -262,23 +262,7 @@ grep -Fq 'Warehouse stars: first=3 trained=1' "$RUNNER_TEMP/start.log"
 
 # Solve two orders in shift 3, then follow the ribbon without touching cargo.
 wait_for_color 419 205 fff4d9
-adb shell input swipe 234 459 108 459 900
-sleep 1
-adb shell input swipe 360 459 234 459 900
-sleep 1
-receive 612 837
-receive 486 837
-receive 234 837
-receive 360 459
-dispatch
-sleep 2
-receive 108 459
-for move in "486 585 234 459" "360 837 360 459" "234 711 486 459" "234 837 612 459"; do
-    adb shell input swipe $move 900
-    sleep 1
-done
-dispatch
-sleep 2
+python3 tests/android_dock.py ribbon
 capture mischief-offer
 adb shell input tap 350 293
 wait_for_color 360 1152 ffcd68
@@ -404,7 +388,7 @@ adb shell input tap 520 910
 capture 13-settings
 adb shell am force-stop "$pkg"
 adb install -r --no-incremental --no-streaming "$RUNNER_TEMP/warehouse-upgrade.apk"
-adb shell dumpsys package "$pkg" | grep -F 'versionCode=22 '
+adb shell dumpsys package "$pkg" | grep -F 'versionCode=23 '
 adb shell am wait-for-broadcast-idle
 launch_game
 grep -Fq 'Warehouse restored: shift=2 completed=0 cursor=0' "$RUNNER_TEMP/start.log"

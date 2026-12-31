@@ -1321,7 +1321,7 @@ func _training_marks(from_slot: int, to_slot: int) -> void:
 
 
 func _marks() -> void:
-	if not shift.selected.is_empty() or shift.level < 6:
+	if not shift.selected.is_empty() or (shift.level < 6 and shift.plan_rank == 0):
 		return
 	var targets := shift.footprint()
 	for slot in targets:
@@ -1333,7 +1333,7 @@ func _marks() -> void:
 		if shift.sorting() and shift.board[slot] == shift.required_at(slot):
 			draw_circle(point + Vector2(39, -39), 21, INK)
 			tick(point + Vector2(39, -39), MINT)
-		elif shift.sorting() or shift.dual():
+		elif shift.sorting() or (shift.dual() and slot == targets.back()):
 			var pin := point + Vector2(39, -39)
 			draw_circle(pin, 24, INK)
 			draw_circle(pin, 20, frame)
@@ -1486,6 +1486,7 @@ func _ticket() -> void:
 		coin(Vector2(515, 176), 13)
 		label_at("+%d за заказ" % (Economy.ORDER_PAY + campaign.rank()), 532, 183, 19, INK, 136)
 	draw_dashed_line(Vector2(56, 196), Vector2(664, 196), Color("#cdbf9e"), 3, 10)
+	var packed := shift.packed_quantities() if shift.plan_rank > 0 else []
 	var types := need.size() - need.count(0)
 	var part := 612.0 / types
 	var left := 54.0
@@ -1495,11 +1496,19 @@ func _ticket() -> void:
 		var point := Vector2(left + part / 2 - (54 if types <= 3 else 21), 234)
 		draw_circle(point, 30 if types <= 3 else 27, PAINT[kind])
 		symbol(kind, point, 0.64 if types <= 3 else 0.58)
+		var quantity := "×%d" % need[kind]
+		var ink := INK
+		if not packed.is_empty():
+			quantity = "%d/%d" % [packed[kind],need[kind]]
+			if packed[kind] == need[kind]:
+				ink = Color("#08745c")
+			elif packed[kind] > need[kind]:
+				ink = Color("#a53524")
 		if types <= 3:
 			label_at(NAMES[kind], point.x + 38, 228, 23, INK)
-			label_at("× %d" % need[kind], point.x + 38, 260, 31, INK)
+			label_at(quantity, point.x + 38, 260, 31, ink)
 		else:
-			label_at("×%d" % need[kind], point.x + 30, 244, 26, INK)
+			label_at(quantity, point.x + 29, 243, 22 if quantity.length() <= 3 else 18, ink)
 		if not shift.selected.is_empty():
 			var mark := point + Vector2(-19, -20)
 			draw_circle(mark, 13, INK)
@@ -1554,6 +1563,10 @@ func _floor() -> void:
 		hint = "Передвиньте чашку к книге"
 	elif shift.level == 0 and shift.completed == 1 and shift.chain() == 1 and shift.on_pace():
 		hint = "Уложитесь в 3 хода для обмена"
+	elif shift.plan_rank > 0 and not shift.needs_scan() and not shift.sorting():
+		hint = "Соберите заказ в голубых рамках" if shift.dock() == NONE else "Заполните контур и золотую клетку"
+	elif shift.plan_rank > 0 and shift.needs_scan():
+		hint = "Печать 2 · Займите вторую рамку" if shift.scanned else "Перенесите коробку на сканер"
 	elif shift.level in [2,3,4] and shift.moves == 0:
 		hint = ["Обойдите две закрытые клетки", "Оставьте свободный проход к центру", "Уберите лишнюю коробку в запас"][shift.level-2]
 	elif shift.level == 1 and shift.moves == 0:
@@ -1606,6 +1619,7 @@ func _floor() -> void:
 			hint = "Бонус Скотча · Соберите заказ на лапках"
 	label_at(hint, 0, 365, 26 if hint.length() > 35 else 30, MINT if ready_to_send else MUTED, 720, false)
 	panel(Rect2(18, 390, 684, 535), Color("#091c29"), 27)
+	var targets := shift.footprint() if shift.plan_rank > 0 else []
 	var chapter_color: Color = [Color("#396679"),Color("#3a7466"),Color("#795060"),Color("#464c7d"),Color("#327c96"),Color("#906750"),Color("#476681"),Color("#427575"),Color("#86548d"),Color("#987537")][floori(shift.level/10.0)]
 	panel(Rect2(18, 377, 684, 538), chapter_color, 27, Color("#587c8a"), 3)
 	for slot in shift.board.size():
@@ -1620,7 +1634,8 @@ func _floor() -> void:
 			label_at("×", pos.x - 59, pos.y + 13, 42, MUTED, 118)
 			continue
 		var rotor: bool = slot in shift.layout.get("rotor", [])
-		panel(rect, Color("#594931") if rotor else Color("#15374a"), 15, GOLD if rotor else Color("#132b3b"), 3)
+		var tile := Color("#18536a") if slot in targets else Color("#15374a")
+		panel(rect, Color("#594931") if rotor else tile, 15, GOLD if rotor else Color("#132b3b"), 3)
 		panel(Rect2(pos - Vector2(51, 51), Vector2(102, 7)), Color("#102936"), 4)
 		panel(Rect2(pos + Vector2(-46, 45), Vector2(92, 4)), Color("#28495b"), 2)
 		draw_line(pos - Vector2(9, 0), pos + Vector2(9, 0), Color("#305163"), 4)
@@ -1839,6 +1854,8 @@ func _guide() -> void:
 		["Задания и магазин", "В меню смен есть задания на день.", "Нажмите на монеты для покупок."],
 		["Три звезды", "За смену, за цель по ходам и за игру", "без подсказок — по одной звезде."],
 	]
+	if not choosing and shift.plan_rank > 0:
+		lines[0] = ["Сборка", "Заполните подсвеченную зону.", "В заказе видны сбор и цель, например 2/5."]
 	if not choosing and shift.rank > 0:
 		lines[3] = ["Фигуры", "Касание на приёмке — поворот.", "Касание на поле — разделить груз."]
 	if not choosing and shift.level >= 24:

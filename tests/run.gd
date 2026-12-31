@@ -20,7 +20,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var cases := [
-		growing_floor, growing_hints, first_impression, movement, invalid_drop, reserve_capacity, topology, exact_group,
+		whole_floor, growing_floor, growing_hints, first_impression, movement, invalid_drop, reserve_capacity, topology, exact_group,
 		consistent_dispatch, restart, full_shift, input_events,
 		campaign_playthrough, saved_game, recovery, shift_menu,
 		dock_rules, hint_playthrough, undo_and_records, old_save, rewarded_ads, help_and_controls,
@@ -239,7 +239,7 @@ func arrange(g: Shift, follow := false) -> bool:
 	var used := []
 	for kind in g.order().size():
 		for n in g.order()[kind]:
-			var target: int = (AREAS[g.level] if g.level < 6 else g.route())[used.size()]
+			var target: int = (AREAS[g.level] if g.level < 6 and g.plan_rank == 0 else g.route())[used.size()]
 			if follow and g.level == 0 and g.completed >= 2:
 				target = g.trail()[used.size()]
 			if g.item_at(target) != kind:
@@ -257,6 +257,9 @@ func arrange(g: Shift, follow := false) -> bool:
 				if g.reserve != EMPTY and not g.move(HOLD, src):
 					return false
 			used.append(target)
+	if follow and g.stencil() and not g.trail().is_empty() and not g.trail_ready():
+		var paw: int = g.trail()[0]
+		return g.move(paw,HOLD) and g.move(HOLD,paw)
 	return true
 
 
@@ -268,7 +271,7 @@ func campaign_playthrough() -> bool:
 		check(game.select(index) and not game.select(index + 1), "sequential access")
 		var g := game.active
 		var total: int = g.layout.start.size() + g.layout.queue.size()
-		check((total > last_total if index < 34 else total >= 35 and total <= 60) and g.layout.blocked.size() <= 5, "difficulty increases")
+		check((total > last_total if index < 34 else total >= 112 and total <= 132) and g.layout.blocked.size() <= 5, "difficulty increases")
 		last_total = total
 		for blocked in g.layout.blocked:
 			check(not g.move(IN, blocked) and g.cursor == 0, "barrier rejects intake")
@@ -576,6 +579,20 @@ func shop() -> bool:
 	return true
 
 
+func legacy_boards(data: Dictionary) -> void:
+	for i in data.shifts.size():
+		var state: Dictionary = data.shifts[i]
+		state.erase("plan_rank")
+		state.board.resize(Shift.SIZE)
+		if state.completed == 5:
+			state.cursor = Shift.LEVELS[i].queue.size()
+		elif state.completed == 0:
+			state.cursor = 0
+			state.moves = 0
+			state.last_slot = EMPTY
+			state.board = Shift.new(i).board
+
+
 func migration() -> bool:
 	var game := Campaign.new()
 	for i in 6:
@@ -586,8 +603,7 @@ func migration() -> bool:
 				return false
 	var old := game.snapshot()
 	old.version = 2
-	for state in old.shifts:
-		state.board.resize(Shift.SIZE)
+	legacy_boards(old)
 	old.best.resize(6)
 	old.shifts.resize(6)
 	old.erase("economy")
@@ -861,8 +877,7 @@ func depot_migration() -> bool:
 		return false
 	var data := old.snapshot()
 	data.version = 3
-	for state in data.shifts:
-		state.board.resize(Shift.SIZE)
+	legacy_boards(data)
 	data.erase("depot")
 	data.best.resize(16)
 	data.shifts.resize(16)
@@ -1033,8 +1048,7 @@ func warehouse_upgrade() -> bool:
 		return false
 	var old := game.snapshot()
 	old.version = 4
-	for state in old.shifts:
-		state.board.resize(Shift.SIZE)
+	legacy_boards(old)
 	for key in ["music", "sounds", "trained"]:
 		old.erase(key)
 	old.shifts.resize(24)
@@ -1044,8 +1058,11 @@ func warehouse_upgrade() -> bool:
 	var copy := Campaign.new()
 	check(copy.restore(JSON.parse_string(JSON.stringify(old))) and copy.select(24), "0.6.0 to 0.7.0")
 	check(copy.trained and copy.depot.enabled[1] and copy.claim_medal(9) == 0, "preserve rewards and skip training")
-	check(copy.active.move(IN, copy.active.scanner()) or copy.active.item_at(copy.active.scanner()) != EMPTY,
-			"scanner accessible")
+	var pad := copy.active.scanner()
+	check(pad != EMPTY and pad not in copy.active.layout.blocked, "scanner accessible")
+	if copy.active.item_at(pad) == EMPTY:
+		var first: int = copy.active.layout.start.keys()[0]
+		check(copy.active.move(first,pad) and copy.active.scanned, "scan a single stored box")
 	while copy.active.needs_scan():
 		var pair := copy.active.suggest()
 		if not copy.active.move(pair[0], pair[1]):
@@ -1202,8 +1219,7 @@ func move_records() -> bool:
 	check(copy.restore(game.snapshot()) and copy.fewest == game.fewest, "records persist")
 	var data := game.snapshot()
 	data.version = 5
-	for state in data.shifts:
-		state.board.resize(Shift.SIZE)
+	legacy_boards(data)
 	data.best.resize(34)
 	data.erase("fewest")
 	data.economy.erase("routes")
@@ -1339,8 +1355,7 @@ func scotch_trails() -> bool:
 	check(game.prints_total() == 300, "no repeat awards")
 	var old := game.snapshot()
 	old.version = 7
-	for state in old.shifts:
-		state.board.resize(Shift.SIZE)
+	legacy_boards(old)
 	old.best.resize(34)
 	old.fewest.resize(34)
 	old.shifts.resize(34)
@@ -1820,8 +1835,8 @@ func growing_floor() -> bool:
 	check(copy.restore(JSON.parse_string(JSON.stringify(game.snapshot()))) and copy.active.pallets == active.pallets, "reload pallet")
 	var old := game.snapshot()
 	old.version = 9
+	legacy_boards(old)
 	for state in old.shifts:
-		state.board.resize(Shift.SIZE)
 		state.erase("pallets")
 		state.erase("turns")
 	check(copy.restore(old) and copy.active.board.size() == 24, "upgrade old floor")
@@ -1843,5 +1858,65 @@ func growing_hints() -> bool:
 			if not g.send():
 				printerr("Growth hint loop ", i, " ",j)
 				return false
-		check(g.finished(), "all expanded orders solvable")
+		check(g.finished() and g.chain() == 5, "all expanded orders solvable on pace")
+	return true
+
+func whole_floor() -> bool:
+	check(Shift.shapes[4].size() == 7, "seven four-cell pieces")
+	var rotations := {}
+	for count in range(2,8):
+		for shape in Shift.shapes[count]:
+			var rotated: Array = shape
+			for turn in 4:
+				var origin: Vector2i = rotated.min()
+				var key := rotated.map(func(v): return v - origin)
+				key.sort()
+				if turn == 0:
+					check(not rotations.has(str(key)), "distinct piece up to rotation")
+				rotations[str(key)] = true
+				rotated = rotated.map(func(v): return Vector2i(-v.y,v.x))
+			var seen := {}
+			for cell in shape:
+				check(not seen.has(cell), "no repeated squares")
+				seen[cell] = true
+			check(seen.size() == count, "correct pallet size")
+	for i in range(1,Campaign.COUNT):
+		for rank in range(Campaign.Depot.rank_for(i),7):
+			var g := Shift.new(i)
+			g.expand_to(rank)
+			var covered := {}
+			for cells in g.layout.paths:
+				var previous := EMPTY
+				for cell in cells:
+					if cell in g.layout.blocked or cell >= g.board.size() or (previous != EMPTY and cell not in Shift.neighbors[previous]):
+						return false
+					covered[cell] = true
+					previous = cell
+			check(covered.size() == g.board.size()-g.layout.blocked.size(), "every usable cell is a target")
+			check(g.layout.queue.size() > Shift.LEVELS[i].queue.size(), "increased deliveries")
+			check(g.bundle.size() == rank+1, "full-sized first pallet")
+			for cell in g.layout.get("rotor",[]):
+				check(cell not in g.layout.blocked and covered.has(cell), "working platform")
+			for key in ["scanner","seal"]:
+				if g.layout.has(key):
+					check(covered.has(g.layout[key]), "accessible scanner")
+	# Preserve a v10 run with a linked delivery, then apply new goals on replay.
+	var game := Campaign.new()
+	game.cleared = 1
+	game.select(1)
+	var old := game.active
+	old.expand_to(1,false)
+	if not old.move(IN,2):
+		return false
+	var save := game.snapshot()
+	save.version = 10
+	game.shifts[0].expand_to(1)
+	save.shifts[0].board = game.shifts[0].board
+	for state in save.shifts:
+		state.erase("plan_rank")
+	var copy := Campaign.new()
+	check(copy.restore(JSON.parse_string(JSON.stringify(save))), "read v10 inventory")
+	check(copy.active.board == old.board and copy.active.pallets == old.pallets and copy.active.plan_rank == 0, "keep active pallet")
+	copy.active.reset()
+	check(copy.active.plan_rank == 1 and copy.active.layout.queue.size() == 26, "new plan after restart")
 	return true
