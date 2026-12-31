@@ -122,7 +122,7 @@ func depot_panel(game: RefCounted) -> void:
 	panel(Rect2(38, 679, 644, 386), Color("#214458"), 24)
 	label_at(Depot.LEVELS[rank_index], 66, 740, 35, PAPER, 427)
 	label_at("Ур. %d / 7" % (rank_index + 1), 505, 738, 29, GOLD)
-	label_at("Доход за заказ", 67, 799, 28, MUTED)
+	label_at("Поле %d×%d  ·  Груз до %d  ·  Доход" % [game.active.dimensions.x, game.active.dimensions.y, rank_index + 1], 67, 799, 25, MUTED)
 	coin(Vector2(550, 789), 21)
 	label_at("+%d" % (5 + rank_index), 587, 800, 30, GOLD)
 	for i in Depot.MILESTONES.size():

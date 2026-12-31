@@ -1,7 +1,46 @@
 extends "res://game/packing_view.gd"
 const NAMES := ["Обувь", "Посуда", "Книги", "Техника", "Цветы", "Подарки"]
 const SLOT := 132
-const FIRST := Vector2(96, 448)
+
+
+func pitch() -> float:
+	return minf(660.0 / shift.dimensions.x, 528.0 / shift.dimensions.y)
+
+
+func _grid_origin() -> Vector2:
+	return Vector2(360,646) - Vector2(shift.dimensions) * pitch() * 0.5
+
+
+func _scale_at(slot: int) -> float:
+	return 1.0 if slot >= Shift.INTAKE else pitch() / SLOT
+
+
+func _local_cell(slot: int) -> Vector2:
+	draw_set_transform(origin() + center(slot), 0, Vector2.ONE * _scale_at(slot))
+	return Vector2.ZERO
+
+
+func _piece(at: Vector2, offsets: Array, goods: Array, spacing: float, centered: bool) -> void:
+	var bounds := Rect2(Vector2.ZERO, Vector2.ZERO)
+	for offset in offsets:
+		bounds = bounds.expand(Vector2(offset))
+	if centered:
+		spacing = minf(236.0 / (bounds.size.x + 1), 116.0 / (bounds.size.y + 1))
+		at -= bounds.get_center() * spacing
+	for i in offsets.size():
+		var point := at + Vector2(offsets[i]) * spacing
+		draw_set_transform(origin() + point, 0, Vector2.ONE * spacing / SLOT)
+		panel(Rect2(-66,-66,132,132), GOLD, 13)
+		if i == 0:
+			panel(Rect2(-65,-65,130,130), MINT, 13)
+		crate(goods[i], Vector2.ZERO)
+	draw_set_transform(origin())
+
+
+func _intake_goods() -> Array:
+	return shift.layout.queue.slice(shift.cursor, shift.cursor + shift.bundle.size())
+
+
 const INTAKE_CENTER := Vector2(180, 1031)
 const RESERVE_CENTER := Vector2(540, 1031)
 const ACTION := Rect2(220, 1143, 280, 100)
@@ -251,16 +290,14 @@ func center(slot: int) -> Vector2:
 		return INTAKE_CENTER
 	if slot == Shift.RESERVE:
 		return RESERVE_CENTER
-	return FIRST + Vector2(slot % Shift.WIDTH, floori(float(slot) / Shift.WIDTH)) * SLOT
+	return _grid_origin() + (Vector2(Shift.positions[slot]) + Vector2.ONE * 0.5) * pitch()
 
 
 func slot_at(pos: Vector2) -> int:
 	# Accept the rim of the board and snap to the nearest edge cell.
-	if Rect2(26, 377, 668, 538).has_point(pos):
-		var grid := (pos - FIRST) / SLOT
-		var col := clampi(floori(grid.x + 0.5), 0, Shift.WIDTH - 1)
-		var row := clampi(floori(grid.y + 0.5), 0, Shift.HEIGHT - 1)
-		return row * Shift.WIDTH + col
+	if Rect2(_grid_origin(), Vector2(shift.dimensions) * pitch()).grow(5).has_point(pos):
+		var grid := Vector2i(((pos - _grid_origin()) / pitch()).floor())
+		return Shift.indices[grid.clamp(Vector2i.ZERO, shift.dimensions - Vector2i.ONE)]
 	for slot in [Shift.INTAKE, Shift.RESERVE]:
 		var half := Vector2(143, 78)
 		if Rect2(center(slot) - half, 2 * half).has_point(pos):
@@ -1008,6 +1045,14 @@ func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 				landing = source
 				drop_from = _lifted_position(pos)
 				dropped = slot_at(pos)
+				if source == dropped and ((source == Shift.INTAKE and shift.bundle.size() > 1) or not shift.pallet_at(source).is_empty()):
+					shift.move(source, dropped)
+					advice.clear()
+					landing = NONE
+					sound.play("tape")
+					_save()
+					_cancel()
+					return
 				var scanning := shift.needs_scan() and dropped == shift.scanner()
 				var exchange := shift.can_swap(source, dropped)
 				var guided := practice != null
@@ -1122,7 +1167,20 @@ func _draw() -> void:
 		_button(HINT, "Скрыть" if not advice.is_empty() else "Подсказка", practice == null and not _first_order() and shift.selected.is_empty())
 	if not _first_order() or not shift.history.is_empty():
 		_button(UNDO, "Назад · %d" % (shift.history.size() if practice == null else 0), practice == null and not shift.history.is_empty())
-	for slot in Shift.SIZE + 2:
+	var moving := shift.pallet_at(source)
+	for group in shift.pallets:
+		if source in group:
+			continue
+		for cell in group:
+			for other in Shift.neighbors[cell]:
+				if other in group and cell < other:
+					draw_line(center(cell), center(other), GOLD, pitch() * 0.88)
+	for slot in range(shift.board.size()) + [Shift.INTAKE, Shift.RESERVE]:
+		if slot in moving:
+			continue
+		if slot == Shift.INTAKE and shift.bundle.size() > 1 and source != slot and landing != slot:
+			_piece(INTAKE_CENTER, shift.bundle, _intake_goods(), pitch(), true)
+			continue
 		var item := shift.item_at(slot)
 		if slot == Shift.INTAKE and shift.intake_full():
 			continue
@@ -1131,7 +1189,9 @@ func _draw() -> void:
 			if rotating and slot in shift.layout.rotor:
 				var previous: int = shift.layout.rotor[shift.layout.rotor.find(slot) - 1]
 				at = center(previous).lerp(at, smoothstep(0.0, 0.38, effect_time))
-			crate(item, at, slot in shift.selected)
+			draw_set_transform(origin() + at, 0, Vector2.ONE * _scale_at(slot))
+			crate(item, Vector2.ZERO, slot in shift.selected)
+			draw_set_transform(origin())
 	if landing != NONE:
 		var t := minf(1, effect_time / effect_length)
 		var dest := center(landing)
@@ -1140,7 +1200,9 @@ func _draw() -> void:
 			var start := center(exchanged)
 			var progress := smoothstep(0.0, 1.0, t)
 			var arc := start.direction_to(dest).orthogonal() * sin(progress * PI) * 55
-			crate(shift.board[exchanged], dest.lerp(start, progress) + arc, exchanged in shift.selected)
+			draw_set_transform(origin() + dest.lerp(start, progress) + arc, 0, Vector2.ONE * _scale_at(exchanged))
+			crate(shift.board[exchanged], Vector2.ZERO, exchanged in shift.selected)
+			draw_set_transform(origin())
 			animated = start.lerp(dest, progress) - arc
 		if rotating and dropped != landing:
 			animated = center(dropped).lerp(dest, smoothstep(0.0, 1.0, t))
@@ -1148,13 +1210,14 @@ func _draw() -> void:
 			sparks(dest, t, MINT if landing in shift.selected else GOLD)
 		animated.y -= 9 * absf(sin(t * TAU)) * (1 - t)
 		var squash := 0.105 * sin((t - 0.4) * TAU / 0.6) * sin(t * PI) if t > 0.4 else 0.0
-		draw_set_transform(origin() + animated, 0, Vector2(1 + squash, 1 - squash))
+		draw_set_transform(origin() + animated, 0, Vector2(1 + squash, 1 - squash) * _scale_at(landing))
 		crate(shift.item_at(landing), Vector2.ZERO, landing in shift.selected)
 		draw_set_transform(origin())
 	_marks()
+	draw_set_transform(origin())
 	if practice == null:
 		for slot in shift.trail():
-			var spot := center(slot)
+			var spot := _local_cell(slot)
 			var small: bool = shift.board[slot] != Shift.EMPTY or slot == shift.scanner()
 			if small:
 				spot += Vector2(-36, -34)
@@ -1163,9 +1226,10 @@ func _draw() -> void:
 			draw_circle(spot, r + 6, INK)
 			draw_circle(spot, r + 4, Color(color, 0.15))
 			paw(spot, r, color)
+	draw_set_transform(origin())
 	var dock := shift.dock()
 	if dock != NONE and shift.selected.is_empty():
-		var at := center(dock)
+		var at := _local_cell(dock)
 		panel(Rect2(at - Vector2(61, 61), Vector2(122, 122)), Color.TRANSPARENT, 18, GOLD, 6)
 		var pin := at + Vector2(40, -40)
 		draw_circle(pin, 24, INK)
@@ -1174,12 +1238,15 @@ func _draw() -> void:
 			star(pin, 17, INK)
 		else:
 			symbol(shift.dock_item(), pin, 0.46)
+	draw_set_transform(origin())
 	if not advice.is_empty() and source == NONE:
 		for i in 2:
-			var at := center(advice[i])
+			var at := _local_cell(advice[i])
 			panel(Rect2(at - Vector2(60, 60), Vector2(120, 120)), Color.TRANSPARENT, 17,
 					GOLD if i == 0 else MINT, 7)
-		guide_arrow(center(advice[0]), center(advice[1]))
+		draw_set_transform(origin())
+		if advice[0] != advice[1]:
+			guide_arrow(center(advice[0]), center(advice[1]))
 	if practice != null:
 		_training_marks(LESSON[step][0], LESSON[step][1])
 	elif _first_order() and advice.is_empty():
@@ -1191,29 +1258,44 @@ func _draw() -> void:
 			_training_marks(first_tip[0], first_tip[1])
 	if source != NONE:
 		if shift.charged():
-			for slot in Shift.SIZE:
+			for slot in shift.board.size():
 				if shift.can_swap(source, slot):
-					var marker := center(slot) + Vector2(-40, -40)
+					var marker := _local_cell(slot) + Vector2(-40, -40)
 					draw_circle(marker, 19, INK)
 					bolt(marker, GOLD, 0.8)
-		for free in Shift.SIZE:
+		for free in shift.board.size():
 			if shift.can_move(source,free) and (practice == null or free == LESSON[step][1]):
-				panel(Rect2(center(free)-Vector2.ONE*55,Vector2.ONE*110),Color(MINT,0.07),16,Color(MINT,0.36),3)
+				panel(Rect2(_local_cell(free)-Vector2.ONE*55,Vector2.ONE*110),Color(MINT,0.07),16,Color(MINT,0.36),3)
+		draw_set_transform(origin())
 		var target := slot_at(finger)
 		if shift.can_move(source, target) and (practice == null or target == LESSON[step][1]):
-			panel(Rect2(center(target) - Vector2(62, 62), Vector2(124, 124)),
+			panel(Rect2(_local_cell(target) - Vector2(62, 62), Vector2(124, 124)),
 					Color(0.4, 1, 0.7, 0.2), 14, GOLD if shift.can_swap(source, target) else MINT, 6)
+			var cells := shift.destinations(target, shift.bundle) if source == Shift.INTAKE else shift.translated(source, target)
+			for cell in cells:
+				panel(Rect2(_local_cell(cell) - Vector2.ONE*62, Vector2.ONE*124), Color(MINT,0.36),14,MINT,6)
+			draw_set_transform(origin())
 			var destination := shift.landing_slot(source, target)
 			if destination != target:
 				guide_arrow(center(target), center(destination))
 		elif target != NONE and target != source:
-			panel(Rect2(center(target) - Vector2(62, 62), Vector2(124, 124)),
+			panel(Rect2(_local_cell(target) - Vector2(62, 62), Vector2(124, 124)),
 					Color(1, 0.3, 0.2, 0.18), 16, PAINT[0], 5)
 		var lift := _lifted_position(finger)
+		draw_set_transform(origin())
+		if source == Shift.INTAKE and shift.bundle.size() > 1:
+			_piece(lift, shift.bundle, _intake_goods(), pitch(), false)
+			_overlay()
+			return
+		if not moving.is_empty():
+			_piece(lift, moving.map(func(cell): return Shift.positions[cell] - Shift.positions[source]),
+					moving.map(func(cell): return shift.board[cell]), pitch(), false)
+			_overlay()
+			return
 		var shadow := lift + Vector2(tilt * 95, 19)
 		for blur in [12, 6, 0]:
 			panel(Rect2(shadow - Vector2(55, 54), Vector2(110, 108)).grow(blur), Color(0,0,0,0.16), 24)
-		draw_set_transform(origin() + lift, tilt, Vector2.ONE * 1.075)
+		draw_set_transform(origin() + lift, tilt, Vector2.ONE * 1.075 * _scale_at(source))
 		panel(Rect2(-60, -64, 120, 126), INK, 22, GOLD, 5)
 		crate(shift.item_at(source), Vector2.ZERO)
 		draw_set_transform(origin())
@@ -1245,7 +1327,7 @@ func _marks() -> void:
 	for slot in targets:
 		if slot == shift.dock() or not (shift.stencil() or (shift.dual() and slot == targets.back())):
 			continue
-		var point := center(slot)
+		var point := _local_cell(slot)
 		var frame := Color("#6fe0ff")
 		panel(Rect2(point - Vector2(60, 60), Vector2(120, 120)), Color.TRANSPARENT, 18, frame, 5)
 		if shift.sorting() and shift.board[slot] == shift.required_at(slot):
@@ -1259,6 +1341,7 @@ func _marks() -> void:
 				symbol(shift.required_at(slot), pin, 0.46)
 			else:
 				star(pin, 17, INK)
+	draw_set_transform(origin())
 	if shift.layout.has("rotor"):
 		var ring: Array = shift.layout.rotor
 		var hub := (center(ring[0]) + center(ring[2])) * 0.5
@@ -1266,7 +1349,7 @@ func _marks() -> void:
 		draw_arc(hub, 17, -PI * 0.95, PI * 0.62, 24, GOLD, 5, true)
 		draw_colored_polygon(PackedVector2Array([hub + Vector2(-14, 14), hub + Vector2(0, 6), hub + Vector2(-3, 25)]), GOLD)
 	if shift.needs_scan():
-		var at := center(shift.scanner())
+		var at := _local_cell(shift.scanner())
 		var violet := Color("#e1a3ff")
 		panel(Rect2(at - Vector2(60, 60), Vector2(120, 120)), Color(0.58, 0.21, 0.93, 0.15), 18, violet, 6)
 		panel(Rect2(at + Vector2(-51, 11), Vector2(102, 36)), INK, 10)
@@ -1445,6 +1528,12 @@ func _floor() -> void:
 			hint = "Полосатая клетка закрыта"
 		elif dropped == Shift.INTAKE or dropped == NONE or dropped == landing:
 			hint = "Перетащите на поле или в запас"
+	elif not advice.is_empty() and advice[0] == advice[1]:
+		hint = "Коснитесь приёмки для поворота" if advice[0] == Shift.INTAKE else "Коснитесь груза, чтобы разделить"
+	elif source == Shift.INTAKE and shift.bundle.size() > 1:
+		hint = "Касание — поворот · В запас — одну коробку"
+	elif not shift.pallets.is_empty() and not ready_to_send and advice.is_empty():
+		hint = "Коснитесь фигуры, чтобы разделить"
 	elif _first_order() and ready_to_send:
 		hint = "Готово! Нажмите «Отправить»"
 	elif _first_order() and shift.moves == 0:
@@ -1519,8 +1608,8 @@ func _floor() -> void:
 	panel(Rect2(18, 390, 684, 535), Color("#091c29"), 27)
 	var chapter_color: Color = [Color("#396679"),Color("#3a7466"),Color("#795060"),Color("#464c7d"),Color("#327c96"),Color("#906750"),Color("#476681"),Color("#427575"),Color("#86548d"),Color("#987537")][floori(shift.level/10.0)]
 	panel(Rect2(18, 377, 684, 538), chapter_color, 27, Color("#587c8a"), 3)
-	for slot in Shift.SIZE:
-		var pos := center(slot)
+	for slot in shift.board.size():
+		var pos := _local_cell(slot)
 		var rect := Rect2(pos - Vector2(62, 62), Vector2(124, 124))
 		if slot in shift.layout.blocked:
 			panel(rect, INK, 14)
@@ -1536,6 +1625,7 @@ func _floor() -> void:
 		panel(Rect2(pos + Vector2(-46, 45), Vector2(92, 4)), Color("#28495b"), 2)
 		draw_line(pos - Vector2(9, 0), pos + Vector2(9, 0), Color("#305163"), 4)
 		draw_line(pos - Vector2(0, 9), pos + Vector2(0, 9), Color("#305163"), 4)
+	draw_set_transform(origin())
 	if campaign.depot.enabled[Depot.Decor.LIGHTS]:
 		for y in [388, 904]:
 			lights(222, y, 7, 46)
@@ -1548,7 +1638,10 @@ func _floor() -> void:
 
 func _docks() -> void:
 	warehouse_lane()
-	label_at("ПРИЁМКА", 30, 960, 27, GOLD, 300)
+	if shift.bundle.size() > 1:
+		label_at("ПОВЕРНУТЬ · ×%d" % shift.bundle.size(), 30, 960, 24, GOLD, 300)
+	else:
+		label_at("ПРИЁМКА", 30, 960, 27, GOLD, 300)
 	label_at("ЗАПАС", 390, 960, 27, MUTED, 300)
 	panel(Rect2(36, 972, 288, 127), Color("#081d2b"), 18)
 	for i in 10:
@@ -1565,7 +1658,7 @@ func _docks() -> void:
 		panel(Rect2(99, 1002, 162, 58), INK, 15)
 		label_at("Пауза" if shift.intake_full() else "Пусто", 99, 1042, 29, MUTED, 162)
 	for offset in campaign.preview_count():
-		var index := shift.cursor + offset + 1
+		var index := shift.cursor + offset + shift.bundle.size()
 		if index < shift.layout.queue.size():
 			var pos := Vector2(360, 1035 + (offset - (campaign.preview_count() - 1) / 2.0) * 47)
 			if offset == 0:
@@ -1746,13 +1839,15 @@ func _guide() -> void:
 		["Задания и магазин", "В меню смен есть задания на день.", "Нажмите на монеты для покупок."],
 		["Три звезды", "За смену, за цель по ходам и за игру", "без подсказок — по одной звезде."],
 	]
+	if not choosing and shift.rank > 0:
+		lines[3] = ["Фигуры", "Касание на приёмке — поворот.", "Касание на поле — разделить груз."]
 	if not choosing and shift.level >= 24:
 		lines = [
 			["Две печати", "Положите коробку на 1, затем на 2.", "Можно использовать разные коробки."],
 			["Отражение", "После отправки контур меняет", "сторону. Сверяйте адреса заново."],
 			["Платформа", "Любой ход с приёмки вращает", "четыре клетки по часовой стрелке."],
 			["Перестановки", "Переносы с поля и из запаса", "не поворачивают платформу."],
-			["Отмена", "Кнопка «Назад» вернёт и коробки,", "и отметки сканеров."],
+			["Фигуры", "Касание на приёмке — поворот.", "Касание на поле — разделить груз."],
 		]
 	elif choosing and tab == Tab.DAILY and weekly:
 		lines = [

@@ -5,8 +5,28 @@ enum Item { SHOES, CUP, BOOK, TECH, FLOWERS, GIFTS }
 const WIDTH := 5
 const HEIGHT := 4
 const SIZE := WIDTH * HEIGHT
-const INTAKE := SIZE
-const RESERVE := SIZE + 1
+const INTAKE := 80
+const RESERVE := 81
+const FLOORS := [Vector2i(5,4), Vector2i(6,4), Vector2i(6,5), Vector2i(7,6),
+		Vector2i(8,6), Vector2i(9,7), Vector2i(10,8)]
+# Append each new strip. Original route, scanner and save IDs never move.
+static var positions: Array[Vector2i] = []
+static var indices := {}
+static var neighbors := []
+var rank := 0
+var dimensions: Vector2i = FLOORS[0]
+var pallets := []
+var turns := 0
+var bundle := [Vector2i.ZERO]
+const SHAPES := [
+	[Vector2i.ZERO],
+	[Vector2i.ZERO, Vector2i.RIGHT],
+	[Vector2i.ZERO, Vector2i.RIGHT, Vector2i.DOWN],
+	[Vector2i.ZERO, Vector2i.RIGHT, Vector2i(2,0), Vector2i(1,1)],
+	[Vector2i.ZERO, Vector2i.RIGHT, Vector2i(1,1), Vector2i(2,1), Vector2i(3,1)],
+	[Vector2i.ZERO, Vector2i.RIGHT, Vector2i(2,0), Vector2i.DOWN, Vector2i(1,1), Vector2i(2,1)],
+	[Vector2i.ZERO, Vector2i.RIGHT, Vector2i(2,0), Vector2i(3,0), Vector2i.DOWN, Vector2i(1,1), Vector2i(2,1)]
+]
 const EMPTY := -1
 
 const S := Item.SHOES
@@ -341,7 +361,92 @@ func _init(index := 0) -> void:
 	reset()
 
 
+func expand_to(value: int) -> void:
+	if value <= rank:
+		return
+	rank = value
+	dimensions = FLOORS[rank]
+	while board.size() < dimensions.x * dimensions.y:
+		board.append(EMPTY)
+	for step in history:
+		while step.board.size() < board.size():
+			step.board.append(EMPTY)
+	_refresh_selection()
+
+
+func pallet_at(slot: int) -> Array:
+	for group in pallets:
+		if slot in group:
+			return group
+	return []
+
+
+func translated(source: int, target: int) -> Array[int]:
+	var group := pallet_at(source)
+	if group.is_empty() or source == target:
+		return []
+	var offsets := group.map(func(cell): return positions[cell] - positions[source])
+	return destinations(target, offsets, group)
+
+
+func rotate_intake() -> bool:
+	if bundle.size() < 2:
+		return false
+	turns = (turns + 1) % 4
+	bundle = _rotated(bundle)
+	return true
+
+
+func _rotated(shape: Array) -> Array:
+	return shape.map(func(v): return Vector2i(-v.y, v.x))
+
+
+func destinations(target: int, shape: Array, moving := []) -> Array[int]:
+	var result: Array[int] = []
+	if target < 0 or target >= board.size():
+		return result
+	for offset in shape:
+		var cell: int = indices.get(positions[target] + offset, EMPTY)
+		if cell < 0 or cell >= board.size() or cell in layout.blocked or (board[cell] != EMPTY and cell not in moving):
+			return []
+		result.append(cell)
+	return result
+
+
+func _next_bundle() -> Array:
+	var space: int = board.count(EMPTY) - layout.blocked.size() - int(reserve != EMPTY)
+	var limit := mini(rank + 1, mini(space, layout.queue.size() - cursor))
+	# Keep the introductory lesson playable on replays.
+	if level == 0:
+		return SHAPES[0]
+	# Alternate the largest loads with smaller bars, corners and T pieces.
+	if cursor > 0 and limit >= 4:
+		limit = mini(limit, [rank + 1, 4, 3, 5][(cursor + level) % 4])
+	if limit > 3 and layout.queue.size() - cursor == limit + 1:
+		limit -= 1
+	for count in range(limit, 1, -1):
+		var shape: Array = SHAPES[count - 1]
+		if count == 4 and (level + cursor) % 3 == 0:
+			shape = [Vector2i.ZERO, Vector2i.RIGHT, Vector2i.DOWN, Vector2i(1,1)]
+		elif count == 4 and (level + cursor) % 3 == 1:
+			shape = [Vector2i.ZERO, Vector2i.RIGHT, Vector2i(2,0), Vector2i(3,0)]
+		elif count == 4 and (level + cursor) % 5 == 0:
+			shape = [Vector2i.ZERO, Vector2i.RIGHT, Vector2i(1,1), Vector2i(2,1)]
+		if (cursor + completed) % 2:
+			shape = shape.map(func(v): return Vector2i(v.y, v.x))
+		for rotation in 4:
+			for target in board.size():
+				if not destinations(target, shape).is_empty():
+					for i in turns:
+						shape = _rotated(shape)
+					return shape
+			shape = _rotated(shape)
+	return SHAPES[0]
+
+
 func reset() -> void:
+	turns = 0
+	pallets.clear()
 	last_slot = EMPTY
 	express.clear()
 	order_start = 0
@@ -354,7 +459,7 @@ func reset() -> void:
 	completed = 0
 	cursor = 0
 	reserve = EMPTY
-	board.resize(SIZE)
+	board.resize(dimensions.x * dimensions.y)
 	board.fill(EMPTY)
 	for slot in layout.start:
 		board[slot] = layout.start[slot]
@@ -364,6 +469,10 @@ func reset() -> void:
 # The campaign checks the inventory and bounds before passing a snapshot.
 func restore(data: Dictionary) -> void:
 	history.clear()
+	turns = int(data.get("turns", 0))
+	pallets.clear()
+	for group in data.get("pallets", []):
+		pallets.append(group.map(func(cell): return int(cell)))
 	sealed = data.get("sealed", false)
 	scanned = data.get("scanned", false)
 	moves = int(data.get("moves", data.cursor))
@@ -377,7 +486,7 @@ func restore(data: Dictionary) -> void:
 	swap_used = data.swap_used
 	cursor = int(data.cursor)
 	reserve = int(data.reserve)
-	for i in SIZE:
+	for i in data.board.size():
 		board[i] = int(data.board[i])
 	_refresh_selection()
 
@@ -395,7 +504,7 @@ func item_at(slot: int) -> int:
 		return layout.queue[cursor] if cursor < layout.queue.size() else EMPTY
 	if slot == RESERVE:
 		return reserve
-	return board[slot] if slot >= 0 and slot < SIZE else EMPTY
+	return board[slot] if slot >= 0 and slot < board.size() else EMPTY
 
 
 # Always leave at least one free destination across the board and reserve.
@@ -405,10 +514,14 @@ func intake_full() -> bool:
 
 
 func can_move(source: int, target: int) -> bool:
+	if not pallet_at(source).is_empty():
+		return not finished() and (source == target or not translated(source, target).is_empty())
+	if source == INTAKE and target != RESERVE and bundle.size() > 1:
+		return not finished() and not destinations(target, bundle).is_empty()
 	return can_swap(source, target) or (not finished() and item_at(source) != EMPTY
 			and target not in layout.blocked
 			and (source != INTAKE or not intake_full())
-			and (target == RESERVE or (target >= 0 and target < SIZE))
+			and (target == RESERVE or (target >= 0 and target < board.size()))
 			and item_at(target) == EMPTY)
 
 
@@ -434,23 +547,50 @@ func charged() -> bool:
 
 
 func can_swap(a: int, b: int) -> bool:
-	return charged() and a >= 0 and a < SIZE and b >= 0 and b < SIZE \
+	return charged() and pallet_at(a).is_empty() and pallet_at(b).is_empty() and a >= 0 and a < board.size() and b >= 0 and b < board.size() \
 			and board[a] != EMPTY and board[b] != EMPTY and board[a] != board[b]
 
 
 func move(source: int, target: int) -> bool:
 	# Commit only on drop. A cancelled drag does not change the queue or board.
+	if source == INTAKE and target == INTAKE:
+		return not finished() and rotate_intake()
 	if not can_move(source, target):
 		return false
-	history.append({"last_slot": last_slot, "board": board.duplicate(), "reserve": reserve, "cursor": cursor,
+	history.append({"pallets": pallets.duplicate(true), "turns": turns, "moves": moves, "last_slot": last_slot, "board": board.duplicate(), "reserve": reserve, "cursor": cursor,
 			"scanned": scanned, "sealed": sealed, "swap_used": swap_used})
 	if history.size() > undo_limit:
 		history.pop_front()
+	var moving := pallet_at(source)
+	if not moving.is_empty() and source == target:
+		pallets.erase(moving)
+		return true
 	last_slot = landing_slot(source, target)
 	moves += 1
 	var item := item_at(source)
-	if source == INTAKE:
-		cursor += 1
+	var scanned_cell := target == scanner()
+	if not moving.is_empty():
+		var cells := translated(source, target)
+		var goods := moving.map(func(slot): return board[slot])
+		for cell in moving:
+			board[cell] = EMPTY
+		for i in cells.size():
+			board[cells[i]] = goods[i]
+		scanned_cell = scanner() in cells
+		pallets.erase(moving)
+		pallets.append(cells)
+	elif source == INTAKE:
+		turns = 0
+		if target != RESERVE:
+			var cells := destinations(target, bundle)
+			if cells.size() > 1:
+				pallets.append(cells)
+			for cell in cells:
+				board[cell] = layout.queue[cursor]
+				scanned_cell = scanned_cell or cell == scanner()
+				cursor += 1
+		else:
+			cursor += 1
 	elif source == RESERVE:
 		reserve = EMPTY
 	else:
@@ -462,13 +602,14 @@ func move(source: int, target: int) -> bool:
 		reserve = item
 	else:
 		board[target] = item
-	if needs_scan() and target == scanner():
+	if needs_scan() and scanned_cell:
 		if scanned:
 			sealed = true
 		else:
 			scanned = true
 	if source == INTAKE and layout.has("rotor"):
 		var ring: Array = layout.rotor
+		_unpack_touching(ring)
 		var carry := board[ring.back()]
 		for cell in ring:
 			var before := board[cell]
@@ -478,6 +619,13 @@ func move(source: int, target: int) -> bool:
 	return true
 
 
+func _unpack_touching(slots: Array) -> void:
+	for cell in slots:
+		var group := pallet_at(cell)
+		if not group.is_empty():
+			pallets.erase(group)
+
+
 func send() -> bool:
 	if selected.is_empty():
 		return false
@@ -485,6 +633,7 @@ func send() -> bool:
 		prints |= 1 << (completed - 2)
 	last_slot = EMPTY
 	history.clear()
+	_unpack_touching(selected)
 	for slot in selected:
 		board[slot] = EMPTY
 	sealed = false
@@ -509,7 +658,9 @@ func undo() -> bool:
 	sealed = last.sealed
 	swap_used = last.swap_used
 	scanned = last.scanned
-	moves -= 1
+	moves = last.moves
+	turns = last.turns
+	pallets = last.pallets
 	_refresh_selection()
 	return true
 
@@ -672,11 +823,30 @@ func _matching(cells: Array[int]) -> Array[int]:
 
 func _refresh_selection() -> void:
 	selected = _matching(board)
+	bundle = _next_bundle()
 
 
 # A fixed target makes repeated hints converge even if every floor slot is
 # occupied. Only offer ordinary moves, never change the inventory here.
 func suggest() -> Array[int]:
+	if not selected.is_empty() or finished():
+		return []
+	if not pallets.is_empty():
+		var cell: int = pallets[0][0]
+		return [cell, cell]
+	var step := _suggest()
+	if step.is_empty() or step[0] != INTAKE or can_move(INTAKE, step[1]):
+		return step
+	# A pallet may not fit at the desired cell. Stage it elsewhere first.
+	for slot in range(board.size() - 1, -1, -1):
+		if can_move(INTAKE, slot):
+			return [INTAKE, slot]
+	if bundle.size() > 1:
+		return [INTAKE, INTAKE]
+	return []
+
+
+func _suggest() -> Array[int]:
 	if finished() or not selected.is_empty():
 		return []
 	if needs_scan():
@@ -687,19 +857,22 @@ func suggest() -> Array[int]:
 			return [RESERVE, pad]
 		if can_move(INTAKE, pad):
 			return [INTAKE, pad]
-		for slot in SIZE:
+		for slot in board.size():
 			if board[slot] != EMPTY:
 				return [slot, pad]
 	# Prefer an immediate dispatch over rebuilding a different group.
 	if not layout.has("rotor") and not intake_full() and item_at(INTAKE) != EMPTY:
 		var trial := board.duplicate()
-		for slot in SIZE:
+		for slot in board.size():
 			if not can_move(INTAKE, slot):
 				continue
-			trial[slot] = item_at(INTAKE)
+			var batch := destinations(slot, bundle)
+			for i in batch.size():
+				trial[batch[i]] = layout.queue[cursor+i]
 			if not _matching(trial).is_empty():
 				return [INTAKE, slot]
-			trial[slot] = EMPTY
+			for cell in batch:
+				trial[cell] = EMPTY
 	# Collect missing goods before sorting the platform. Otherwise each
 	# intake can undo the placement of up to four correctly sorted crates.
 	if layout.has("rotor") and not intake_full() and item_at(INTAKE) != EMPTY:
@@ -715,7 +888,7 @@ func suggest() -> Array[int]:
 			path = [12, 13, 14]
 		elif completed >= 2 and item_at(INTAKE) != EMPTY:
 			# The final three batches arrive in order. Preserve their order on the belt.
-			var received := SIZE - board.count(EMPTY)
+			var received := board.size() - board.count(EMPTY)
 			if reserve == EMPTY and received < path.size() and can_move(INTAKE, path[received]):
 				return [INTAKE, path[received]]
 	var fixed := []
@@ -727,7 +900,7 @@ func suggest() -> Array[int]:
 				continue
 			if board[dest] != EMPTY:
 				return [dest, _free_except(dest)]
-			for source in SIZE:
+			for source in board.size():
 				if source not in fixed and board[source] == kind:
 					return [source, dest]
 			if reserve == kind:
@@ -739,7 +912,7 @@ func suggest() -> Array[int]:
 
 
 func _free_except(excluded: int) -> int:
-	for slot in range(SIZE - 1, -1, -1):
+	for slot in range(board.size() - 1, -1, -1):
 		if slot != excluded and slot not in layout.blocked and board[slot] == EMPTY:
 			return slot
 	return RESERVE
@@ -748,13 +921,16 @@ func _free_except(excluded: int) -> int:
 static func find_group(cells: Array[int], required: Array, anchor := EMPTY, other := EMPTY) -> Array[int]:
 	if required.is_empty():
 		return []
+	for kind in required.size():
+		if cells.count(kind) < required[kind]:
+			return []
 	var seen := {}
 	var group: Array[int] = []
 	var remaining := required.duplicate()
-	for start in SIZE:
+	for start in cells.size():
 		if anchor != EMPTY and anchor != start:
 			continue
-		if _grow(cells, start, group, remaining, 0, seen, other):
+		if _grow(cells, start, group, remaining, Vector3i.ZERO, seen, other):
 			return group
 	return []
 
@@ -762,11 +938,12 @@ static func find_group(cells: Array[int], required: Array, anchor := EMPTY, othe
 # Extend from every selected cell so branched shapes work too. A bit mask
 # identifies the subset independently of the order in which we reached it.
 static func _grow(cells: Array[int], slot: int, group: Array[int],
-		remaining: Array, mask: int, seen: Dictionary, other: int) -> bool:
+		remaining: Array, mask: Vector3i, seen: Dictionary, other: int) -> bool:
 	var item := cells[slot]
 	if item == EMPTY or remaining[item] == 0:
 		return false
-	var next_mask := mask | (1 << slot)
+	var next_mask := mask
+	next_mask[floori(slot / 30.0)] |= 1 << (slot % 30)
 	if seen.has(next_mask):
 		return false
 	seen[next_mask] = true
@@ -776,10 +953,8 @@ static func _grow(cells: Array[int], slot: int, group: Array[int],
 		return true
 	for i in group.size():
 		var origin := group[i]
-		for neighbor in [origin - WIDTH, origin - 1, origin + 1, origin + WIDTH]:
-			if neighbor < 0 or neighbor >= SIZE:
-				continue
-			if absi(neighbor % WIDTH - origin % WIDTH) > 1:
+		for neighbor in neighbors[origin]:
+			if neighbor >= cells.size():
 				continue
 			if _grow(cells, neighbor, group, remaining, next_mask, seen, other):
 				return true
@@ -794,6 +969,20 @@ const ROUTE_NAMES := ["Старт","Петля","Ворота","Разъезд",
 
 
 static func _static_init() -> void:
+	for size in FLOORS:
+		for y in size.y:
+			for x in size.x:
+				var pos := Vector2i(x,y)
+				if not indices.has(pos):
+					indices[pos] = positions.size()
+					positions.append(pos)
+	for pos in positions:
+		var adjacent := []
+		for direction in [Vector2i.UP, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.DOWN]:
+			if indices.has(pos + direction):
+				adjacent.append(indices[pos + direction])
+		neighbors.append(adjacent)
+
 	# Hand-built connected paths, reflected between orders. Each batch
 	# fits even with one reserve slot and can be sorted in any order.
 	var paths := [

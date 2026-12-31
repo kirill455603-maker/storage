@@ -20,7 +20,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var cases := [
-		first_impression, movement, invalid_drop, reserve_capacity, topology, exact_group,
+		growing_floor, growing_hints, first_impression, movement, invalid_drop, reserve_capacity, topology, exact_group,
 		consistent_dispatch, restart, full_shift, input_events,
 		campaign_playthrough, saved_game, recovery, shift_menu,
 		dock_rules, hint_playthrough, undo_and_records, old_save, rewarded_ads, help_and_controls,
@@ -216,15 +216,22 @@ const AREAS := [
 
 func arrange(g: Shift, follow := false) -> bool:
 	while not g.intake_full() and g.item_at(IN) != EMPTY:
-		for slot in Shift.SIZE:
+		var before := g.cursor
+		for slot in g.board.size():
 			if g.move(IN, slot):
 				break
+		if before == g.cursor:
+			return false
+	while not g.pallets.is_empty():
+		var cell: int = g.pallets[0][0]
+		if not g.move(cell, cell):
+			return false
 	if g.intake_full() and g.item_at(IN) != EMPTY:
 		check(not g.move(IN, HOLD), "do not consume the last space for swaps")
 	while g.needs_scan():
 		var pad := g.scanner()
 		if g.item_at(pad) == EMPTY:
-			for slot in Shift.SIZE:
+			for slot in g.board.size():
 				if g.move(slot, pad):
 					break
 		elif not g.move(pad, HOLD) or not g.move(HOLD, pad):
@@ -237,7 +244,7 @@ func arrange(g: Shift, follow := false) -> bool:
 				target = g.trail()[used.size()]
 			if g.item_at(target) != kind:
 				var src := -1
-				for slot in Shift.SIZE:
+				for slot in g.board.size():
 					if slot not in used and g.item_at(slot) == kind:
 						src = slot
 						break
@@ -281,7 +288,7 @@ func campaign_playthrough() -> bool:
 					"save accepted after each order")
 			check(copy.snapshot() == game.snapshot(), "restore exact inventory and unlocks")
 		check(g.finished() and game.cleared == index + 1, "completed shift")
-		check(g.item_at(IN) == EMPTY and g.reserve == EMPTY and g.board.count(EMPTY) == Shift.SIZE,
+		check(g.item_at(IN) == EMPTY and g.reserve == EMPTY and g.board.count(EMPTY) == g.board.size(),
 				"no leftovers")
 	check(game.select(0), "replay")
 	game.active.reset()
@@ -307,7 +314,7 @@ func saved_game() -> bool:
 		if not arrange(game.active) or not game.send():
 			return false
 	check(game.select(1) and arrange(game.active) and game.send(), "start shift two")
-	check(game.active.move(IN, HOLD), "hold stock before saving")
+	check(game.active.move(game.active.board.find(B), HOLD), "hold stock before saving")
 	check(game.save_progress(path), "save file")
 	var saved := game.snapshot()
 	check(game.select(0), "revisit finished shift")
@@ -579,6 +586,8 @@ func migration() -> bool:
 				return false
 	var old := game.snapshot()
 	old.version = 2
+	for state in old.shifts:
+		state.board.resize(Shift.SIZE)
 	old.best.resize(6)
 	old.shifts.resize(6)
 	old.erase("economy")
@@ -852,6 +861,8 @@ func depot_migration() -> bool:
 		return false
 	var data := old.snapshot()
 	data.version = 3
+	for state in data.shifts:
+		state.board.resize(Shift.SIZE)
 	data.erase("depot")
 	data.best.resize(16)
 	data.shifts.resize(16)
@@ -1022,6 +1033,8 @@ func warehouse_upgrade() -> bool:
 		return false
 	var old := game.snapshot()
 	old.version = 4
+	for state in old.shifts:
+		state.board.resize(Shift.SIZE)
 	for key in ["music", "sounds", "trained"]:
 		old.erase(key)
 	old.shifts.resize(24)
@@ -1189,6 +1202,8 @@ func move_records() -> bool:
 	check(copy.restore(game.snapshot()) and copy.fewest == game.fewest, "records persist")
 	var data := game.snapshot()
 	data.version = 5
+	for state in data.shifts:
+		state.board.resize(Shift.SIZE)
 	data.best.resize(34)
 	data.erase("fewest")
 	data.economy.erase("routes")
@@ -1324,6 +1339,8 @@ func scotch_trails() -> bool:
 	check(game.prints_total() == 300, "no repeat awards")
 	var old := game.snapshot()
 	old.version = 7
+	for state in old.shifts:
+		state.board.resize(Shift.SIZE)
 	old.best.resize(34)
 	old.fewest.resize(34)
 	old.shifts.resize(34)
@@ -1743,4 +1760,88 @@ func first_impression() -> bool:
 			var screen = fit*(pos+(dims-Vector2(720,1280))/2)
 			check(safe.has_point(screen) and view.slot_at(fit.affine_inverse()*screen-(dims-Vector2(720,1280))/2)==slot,"safe touch")
 	view.free()
+	return true
+
+func growing_floor() -> bool:
+	var v = Main.instantiate()
+	v.save_path = ""
+	root.add_child(v)
+	var previous := 0
+	for rank in Shift.FLOORS.size():
+		var level: int = Campaign.Depot.MILESTONES[rank]
+		v.campaign.cleared = level
+		v.campaign.select(level)
+		var g: Shift = v.shift
+		g.expand_to(rank)
+		g.undo_limit = 3
+		check(g.board.size() > previous, "new building increases floor")
+		previous = g.board.size()
+		for slot in g.board.size():
+			check(v.slot_at(v.center(slot)) == slot, "all cells reachable")
+		if rank == 0:
+			continue
+		check(g.bundle.size() == rank+1, "bigger intake at each milestone")
+		var shape := g.bundle.duplicate()
+		for turn in 4:
+			touch(v,v.center(IN),true)
+			touch(v,v.center(IN),false)
+			check(g.turns == (turn+1)%4, "tap rotates")
+		check(g.bundle == shape and g.moves == 0, "rotation is free")
+		check(not g.move(IN,g.board.size()-1) and g.cursor == 0, "reject partial placement")
+		for target in range(g.board.size()-1,-1,-1):
+			if g.can_move(IN,target):
+				check(g.move(IN,target), "place complete pallet")
+				break
+		check(g.cursor == shape.size(), "one intake consumes whole pallet")
+		if not g.pallets.is_empty():
+			var group: Array = g.pallets[0]
+			var anchor: int = group.back()
+			var before := g.board.duplicate()
+			for dest in g.board.size():
+				if dest != anchor and g.can_move(anchor,dest):
+					check(g.move(anchor,dest) and g.pallet_at(dest).size() == group.size(), "move by any part")
+					check(g.undo() and g.board == before, "undo whole move")
+					break
+			check(g.move(anchor,anchor) and g.pallets.is_empty(), "tap to unpack")
+			check(g.undo() and g.pallet_at(anchor) == group, "undo unpack")
+		check(g.undo() and g.cursor == 0 and g.pallets.is_empty(), "undo intake")
+	v.free()
+	var game := Campaign.new()
+	for i in 5:
+		if not arrange(game.active) or not game.send():
+			return false
+	game.select(1)
+	var active := game.active
+	active.rotate_intake()
+	for target in active.board.size():
+		if active.move(IN,target):
+			break
+	var copy := Campaign.new()
+	check(copy.restore(JSON.parse_string(JSON.stringify(game.snapshot()))) and copy.active.pallets == active.pallets, "reload pallet")
+	var old := game.snapshot()
+	old.version = 9
+	for state in old.shifts:
+		state.board.resize(Shift.SIZE)
+		state.erase("pallets")
+		state.erase("turns")
+	check(copy.restore(old) and copy.active.board.size() == 24, "upgrade old floor")
+	return true
+
+
+func growing_hints() -> bool:
+	for i in Campaign.COUNT:
+		var g := Shift.new(i)
+		g.expand_to(Campaign.Depot.rank_for(i))
+		for j in 5:
+			for n in 100:
+				if not g.selected.is_empty():
+					break
+				var step := g.suggest()
+				if step.size() != 2 or not g.move(step[0],step[1]):
+					printerr("Bad growth hint ", i, " ",j," ",step)
+					return false
+			if not g.send():
+				printerr("Growth hint loop ", i, " ",j)
+				return false
+		check(g.finished(), "all expanded orders solvable")
 	return true

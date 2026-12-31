@@ -3,7 +3,7 @@ extends RefCounted
 const Shift := preload("res://game/shift.gd")
 const Economy := preload("res://game/economy.gd")
 const Depot := preload("res://game/depot.gd")
-const VERSION := 9
+const VERSION := 10
 const INKS := [
 	["Мандарин", 0, Color("#ffad55")], ["Мята", 1, Color("#68ffdc")],
 	["Малина", 3, Color("#ff85ac")], ["Лаванда", 9, Color("#cda7ff")],
@@ -104,6 +104,8 @@ func send() -> bool:
 		if previous_record == 0 or active.moves < previous_record:
 			fewest[current] = active.moves
 		cleared = maxi(cleared, current + 1)
+		for g in shifts:
+			g.expand_to(rank())
 		best[current] = maxi(best[current], active.stars())
 		_apply_upgrades()
 	return true
@@ -192,7 +194,7 @@ func snapshot() -> Dictionary:
 	var states := []
 	for i in mini(cleared + 1, COUNT):
 		var g := shifts[i]
-		states.append({"prints": g.prints, "last_slot": g.last_slot, "order_start": g.order_start, "express": g.express.duplicate(),
+		states.append({"pallets": g.pallets.duplicate(true), "turns": g.turns, "prints": g.prints, "last_slot": g.last_slot, "order_start": g.order_start, "express": g.express.duplicate(),
 				"best_chain": g.best_chain, "swap_used": g.swap_used,
 				"sealed": g.sealed, "scanned": g.scanned, "moves": g.moves, "hints": g.hints, "completed": g.completed, "cursor": g.cursor,
 				"reserve": g.reserve, "board": g.board.duplicate()})
@@ -212,7 +214,7 @@ static func _read_shift(g: Shift, data: Variant, version := 6) -> bool:
 	if not _integer(data.get("moves", 0), 0, 1000000000) or not _integer(data.get("hints", 0), 0, 1000000000):
 		return false
 	var types: int = g.layout.orders[0].size()
-	if (data.board.size() != Shift.SIZE or not _integer(data.get("reserve"), -1, types - 1)
+	if (data.board.size() != (g.board.size() if version >= 10 else Shift.SIZE) or not _integer(data.get("reserve"), -1, types - 1)
 			or not _integer(data.get("completed"), 0, g.layout.orders.size())
 			or not _integer(data.get("cursor"), 0, g.layout.queue.size())):
 		return false
@@ -236,7 +238,7 @@ static func _read_shift(g: Shift, data: Variant, version := 6) -> bool:
 		for kind in stock.size():
 			stock[kind] -= g.layout.orders[i][kind]
 	var occupied := 0
-	for slot in Shift.SIZE:
+	for slot in data.board.size():
 		var item = data.board[slot]
 		if not _integer(item, -1, types - 1):
 			return false
@@ -249,7 +251,7 @@ static func _read_shift(g: Shift, data: Variant, version := 6) -> bool:
 		stock[int(data.reserve)] -= 1
 	if stock.count(0) != types:
 		return false
-	if occupied + g.layout.blocked.size() >= Shift.SIZE and data.reserve != Shift.EMPTY:
+	if occupied + g.layout.blocked.size() >= data.board.size() and data.reserve != Shift.EMPTY:
 		return false
 	if version < 7:
 		# Older saves did not track moves per order. Start a fresh allowance
@@ -280,6 +282,23 @@ static func _read_shift(g: Shift, data: Variant, version := 6) -> bool:
 		data.last_slot = Shift.EMPTY
 	if not _integer(data.get("prints"), 0, 7) or not _integer(data.get("last_slot"), -1, Shift.RESERVE):
 		return false
+	if not _integer(data.get("turns", 0), 0, 3) or not data.get("pallets", []) is Array:
+		return false
+	var used := {}
+	for group in data.get("pallets", []):
+		if not group is Array or group.size() < 2 or group.size() > g.rank + 1:
+			return false
+		var connected := []
+		for cell in group:
+			if not _integer(cell, 0, data.board.size()-1) or used.has(int(cell)) or data.board[int(cell)] == Shift.EMPTY:
+				return false
+			used[int(cell)] = true
+			if not connected.is_empty() and not connected.has(int(cell)):
+				return false
+			connected.append_array(Shift.neighbors[int(cell)])
+	if version < 10 and data.last_slot == Shift.SIZE + 1:
+		data = data.duplicate()
+		data.last_slot = Shift.RESERVE
 	g.restore(data)
 	if g.last_slot != Shift.EMPTY and (g.moves <= g.order_start or g.item_at(g.last_slot) == Shift.EMPTY or g.last_slot == Shift.INTAKE):
 		return false
@@ -294,7 +313,7 @@ func restore(data: Variant) -> bool:
 	if not data is Dictionary or not _integer(data.get("version"), 1, VERSION):
 		return false
 	var old := int(data.version) < 3
-	var saved_count: int = [0, OLD_COUNT, OLD_COUNT, 16, 24, 34, 34, 34, 34, COUNT][int(data.version)]
+	var saved_count: int = [0, OLD_COUNT, OLD_COUNT, 16, 24, 34, 34, 34, 34, COUNT, COUNT][int(data.version)]
 	for key in ["music", "sounds", "trained", "haptics", "effects", "reduced"]:
 		if not data.get(key, true) is bool:
 			return false
@@ -328,6 +347,7 @@ func restore(data: Variant) -> bool:
 	var points := 0
 	for i in COUNT:
 		var g := Shift.new(i)
+		g.expand_to(Depot.rank_for(int(data.cleared)))
 		if i < unlocked and not _read_shift(g, data.shifts[i], int(data.version)):
 			return false
 		if g.finished() and i >= data.cleared:
@@ -337,7 +357,7 @@ func restore(data: Variant) -> bool:
 			if not _integer(data.fewest[i], 0, 1000000000):
 				return false
 			minimum = int(data.fewest[i])
-			if minimum > 0 and (i >= data.cleared or minimum < g.layout.queue.size()):
+			if minimum > 0 and (i >= data.cleared or minimum < ceili(float(g.layout.queue.size()) / (g.rank + 1))):
 				return false
 			if g.finished() and g.moves > 0 and (minimum == 0 or minimum > g.moves):
 				return false
