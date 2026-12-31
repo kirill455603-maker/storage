@@ -11,17 +11,17 @@ env:
 jobs:
   test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
-      - name: Check out the 0.18.0 baseline for the upgrade test
+      - name: Check out the 0.19.0 baseline for the upgrade test
         if: github.event_name == 'push'
         uses: actions/checkout@v6
         with:
-          ref: 9627b7f0db98a2b949551553f9c4167e0d53aef2
+          ref: 565e9191579ecd031f4a8b23fe625798edbf4bf5
           path: .baseline
           persist-credentials: false
 
@@ -46,6 +46,15 @@ jobs:
         if: github.event_name == 'push'
         run: bash tests/android_build.sh
 
+      - name: Save unsigned production package
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v6
+        with:
+          name: warehouse-unsigned
+          path: build/warehouse-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Save preview APK
         if: github.event_name == 'push'
         uses: actions/upload-artifact@v6
@@ -66,3 +75,38 @@ jobs:
           name: warehouse-screens
           path: build/screens/*.png
           retention-days: 7
+
+  footage:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install official Godot
+        run: |
+          cd "$RUNNER_TEMP"
+          url="https://github.com/godotengine/godot-builds/releases/download/$GODOT_VERSION-stable"
+          editor="Godot_v$GODOT_VERSION-stable_linux.x86_64"
+          curl -fsSLO --retry 3 "$url/$editor.zip"
+          curl -fsSLO --retry 3 "$url/SHA512-SUMS.txt"
+          grep -F " $editor.zip" SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$editor.zip"
+          mv "$editor" godot
+          chmod +x godot
+          ./godot --version
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Capture the game at its native portrait resolution
+        run: |
+          godot --headless --import
+          mkdir -p build/frames
+          timeout 360 xvfb-run -a -s '-screen 0 1080x1600x24' godot --resolution 720x1280 --fixed-fps 24 --audio-driver Dummy --script res://tests/capture.gd
+          test -s build/frames/0480.jpg
+      - uses: actions/upload-artifact@v6
+        with:
+          name: warehouse-footage
+          path: build/frames/*.jpg
+          if-no-files-found: error
+          retention-days: 2
