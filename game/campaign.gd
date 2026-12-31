@@ -11,6 +11,7 @@ const INKS := [
 	["Северное сияние", 90, Color("#aafa8a")], ["Радуга", 102, Color.WHITE],
 ]
 var ink := 0
+var loading := {}
 var helped: Array[int] = []
 # Name, cumulative personal bests required, sky, floor and dispatch trail.
 const THEMES := [
@@ -195,7 +196,7 @@ func snapshot() -> Dictionary:
 				"best_chain": g.best_chain, "swap_used": g.swap_used,
 				"sealed": g.sealed, "scanned": g.scanned, "moves": g.moves, "hints": g.hints, "completed": g.completed, "cursor": g.cursor,
 				"reserve": g.reserve, "board": g.board.duplicate()})
-	return {"reduced":reduced,"effects":effects,"levels":levels.duplicate(),"journal": journal.snapshot(), "helped": helped.duplicate(), "haptics": haptics, "ink": ink, "version": VERSION, "theme": theme, "music": music, "sounds": sounds, "trained": trained,
+	return {"loading":loading.duplicate(true),"reduced":reduced,"effects":effects,"levels":levels.duplicate(),"journal": journal.snapshot(), "helped": helped.duplicate(), "haptics": haptics, "ink": ink, "version": VERSION, "theme": theme, "music": music, "sounds": sounds, "trained": trained,
 			 "depot": depot.snapshot(), "economy": economy.snapshot(), "gold_theme": gold_theme, "best": best.duplicate(), "fewest": fewest.duplicate(), "current": current, "cleared": cleared, "shifts": states}
 
 
@@ -374,6 +375,7 @@ func restore(data: Variant) -> bool:
 		if not _integer(volume,0,100):
 			return false
 	levels = [int(mix[0]),int(mix[1]),int(mix[2])]
+	loading = data.get("loading",{}).duplicate(true) if data.get("loading") is Dictionary else {}
 	journal = diary
 	helped = checked
 	ink = int(chosen)

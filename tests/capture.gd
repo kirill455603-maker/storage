@@ -44,6 +44,10 @@ func record() -> void:
 	await tap(view.category(3))
 	await frames(54)
 	print("Recorded ",frame," frames")
+	view.home = false
+	view.choosing = false
+	view.save_path = ""
+	await truck_frames()
 	quit()
 
 
@@ -73,3 +77,34 @@ func drag(a: Vector2,b: Vector2) -> void:
 		await frames(1)
 	view._press(0,b,false,false)
 	await frames(6)
+
+
+func truck_frames() -> void:
+	for n in preload("res://game/packing.gd").INTRO:
+		view.campaign.cleared = n
+		view.campaign.select(n)
+		for j in 2:
+			for k in 80:
+				if not view.shift.selected.is_empty():
+					break
+				var step = view.shift.suggest()
+				if step.is_empty() or not view.shift.move(step[0],step[1]):
+					quit(1)
+					return
+			if j==0:
+				view.campaign.send()
+		view.open_truck()
+		if not view.loadout.route_chosen:
+			view.change_load(722)
+		if not view.loadout.returned:
+			view.change_load(701)
+		view.change_load(701)
+		for k in 3:
+			view.change_load(710+view.loadout.solve(view.loadout.placed))
+		view.queue_redraw()
+		await RenderingServer.frame_post_draw
+		var img := root.get_texture().get_image()
+		if img.save_png("res://build/loading/shift-%03d.png" % (n+1)) != OK:
+			quit(1)
+			return
+		view.loading_truck = false

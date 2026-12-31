@@ -25,6 +25,11 @@ fi
 emulator -list-avds | grep -Fx warehouse
 
 adb start-server
+# Set the initial display before boot. Reconfiguring Pixel Launcher during
+# first boot can provoke a system ANR on slow software renderers.
+config="$ANDROID_AVD_HOME/warehouse.avd/config.ini"
+sed -i '/^hw\.lcd\.\(width\|height\|density\) *=/d' "$config"
+printf '\nhw.lcd.width=720\nhw.lcd.height=1280\nhw.lcd.density=320\n' >> "$config"
 emulator -avd warehouse -no-window -no-snapshot -no-boot-anim -no-audio -gpu software \
     > "$RUNNER_TEMP/emulator.log" 2>&1 &
 pid=$!
@@ -91,9 +96,9 @@ wait_for_color() {
     local x=$1 y=$2 rgb=$3
     for attempt in {1..20}; do
         # Only handle an unrelated launcher ANR. Never dismiss a game ANR.
-        if [[ $attempt == 4 || $attempt == 12 ]]; then
+        if (( attempt % 4 == 0 )); then
             if adb shell dumpsys window | grep -E "mCurrentFocus=.*Application Not Responding: com.google.android.apps.nexuslauncher" >/dev/null; then
-                adb shell input tap 255 737
+                adb shell input tap 255 640
                 sleep 1
             fi
         fi
@@ -421,7 +426,7 @@ adb shell input tap 528 993
 capture reduced
 adb shell input keyevent 4
 sleep 1
-wait_for_color 115 911 ffcd68
+wait_for_color 115 911 234658
 adb shell input tap 520 185
 sleep 1
 adb shell input tap 360 1145
@@ -436,7 +441,7 @@ capture upgraded-depot
 adb shell input tap 360 1145
 wait_for_color 180 1031 61ccf7
 adb shell input tap 650 60
-wait_for_color 115 911 ffcd68
+wait_for_color 115 911 234658
 adb shell input tap 189 1015
 wait_for_color 180 1031 ff8969
 capture 14-training

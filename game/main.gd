@@ -1,4 +1,4 @@
-extends "res://game/journal_view.gd"
+extends "res://game/packing_view.gd"
 const NAMES := ["Обувь", "Посуда", "Книги", "Техника", "Цветы", "Подарки"]
 const SLOT := 126
 const FIRST := Vector2(108, 459)
@@ -86,6 +86,10 @@ func _ready() -> void:
 	if ProjectSettings.get_setting("warehouse/ads/enabled", false) and Engine.has_singleton("WarehouseAds"):
 		ads.attach(Engine.get_singleton("WarehouseAds"))
 	if not save_path.is_empty() and campaign.load_progress(save_path):
+		if not campaign.loading.is_empty() and not shift.selected.is_empty() and Packing.required(shift.level,shift.completed):
+			open_truck()
+			if not loadout.resume(campaign.loading):
+				open_truck()
 		react(1, "С возвращением!")
 		print_debug("Warehouse restored: shift=%d completed=%d cursor=%d" % [
 				shift.level + 1, shift.completed, shift.cursor])
@@ -234,6 +238,7 @@ func _bonus() -> void:
 
 
 func _save() -> void:
+	campaign.loading = loadout.snapshot() if loading_truck else {}
 	if not save_path.is_empty():
 		save_failed = not campaign.save_progress(save_path)
 		if save_failed:
@@ -263,6 +268,8 @@ func slot_at(pos: Vector2) -> int:
 
 
 func _action_at(pos: Vector2) -> int:
+	if loading_truck:
+		return pack_action(pos)
 	if diary:
 		if BACK.has_point(pos):
 			return 500
@@ -449,6 +456,8 @@ func _action_at(pos: Vector2) -> int:
 	elif UNDO.has_point(pos) and not shift.history.is_empty():
 		return Action.UNDO
 	elif ACTION.has_point(pos) and not shift.selected.is_empty():
+		if Packing.required(shift.level,shift.completed):
+			return 730
 		return Action.SEND
 	return NONE
 
@@ -463,6 +472,20 @@ func _activate(action: int) -> void:
 		pair_hint.clear()
 	if action != Action.HINT:
 		advice.clear()
+	if action == 730:
+		open_truck()
+		sound.play("horn")
+		_save()
+		return
+	if action >= 700:
+		if action == 721 and loadout.done():
+			loading_truck = false
+			_activate(Action.SEND)
+			return
+		change_load(action)
+		sound.play("return" if loadout.message else "tape" if action==701 else "drop")
+		_save()
+		return
 	if action in [601,602]:
 		if action == 601:
 			campaign.reduced = not campaign.reduced
@@ -783,7 +806,9 @@ func _input(event: InputEvent) -> void:
 
 func go_back() -> void:
 	_cancel()
-	if mixing:
+	if loading_truck:
+		_activate(700)
+	elif mixing:
 		mixing = false
 	elif helping:
 		helping = false
@@ -934,7 +959,7 @@ func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 			pair_hint.clear()
 		elif pressed_action == NONE:
 			var slot := slot_at(pos)
-			if playing or home or album or collection or helping or choosing or shift.finished() or shift.item_at(slot) == Shift.EMPTY:
+			if loading_truck or playing or home or album or collection or helping or choosing or shift.finished() or shift.item_at(slot) == Shift.EMPTY:
 				return
 			if practice != null and slot != LESSON[step][0]:
 				return
@@ -1004,6 +1029,9 @@ func _draw() -> void:
 	background(campaign.gold_theme and campaign.theme == 0, Campaign.THEMES[campaign.theme])
 	# Keep the play area centered on taller phones and wider tablets.
 	draw_set_transform(origin())
+	if loading_truck:
+		draw_packing()
+		return
 	if diary:
 		if book:
 			album_view()
@@ -1065,7 +1093,7 @@ func _draw() -> void:
 	_ticket()
 	_floor()
 	_docks()
-	_button(ACTION, "Отправить", not shift.selected.is_empty())
+	_button(ACTION, "Погрузка" if Packing.required(shift.level,shift.completed) else "Отправить", not shift.selected.is_empty())
 	_button(HINT, "Скрыть" if not advice.is_empty() else "Подсказка", practice == null and not _first_order() and shift.selected.is_empty())
 	_button(UNDO, "Назад · %d" % (shift.history.size() if practice == null else 0), practice == null and not shift.history.is_empty())
 	for slot in Shift.SIZE + 2:
@@ -1451,7 +1479,8 @@ func _floor() -> void:
 			hint = "Бонус Скотча · Соберите заказ на лапках"
 	label_at(hint, 0, 365, 26 if hint.length() > 35 else 30, MINT if ready_to_send else MUTED, 720, false)
 	panel(Rect2(26, 390, 668, 535), Color("#091c29"), 27)
-	panel(Rect2(26, 377, 668, 538), Color("#396679"), 27, Color("#587c8a"), 3)
+	var chapter_color: Color = [Color("#396679"),Color("#3a7466"),Color("#795060"),Color("#464c7d"),Color("#327c96"),Color("#906750"),Color("#476681"),Color("#427575"),Color("#86548d"),Color("#987537")][floori(shift.level/10.0)]
+	panel(Rect2(26, 377, 668, 538), chapter_color, 27, Color("#587c8a"), 3)
 	for slot in Shift.SIZE:
 		var pos := center(slot)
 		var rect := Rect2(pos - Vector2(59, 59), Vector2(118, 118))

@@ -101,12 +101,97 @@ jobs:
       - name: Capture the game at its native portrait resolution
         run: |
           godot --headless --import
-          mkdir -p build/frames
+          mkdir -p build/frames build/loading
           timeout 360 xvfb-run -a -s '-screen 0 1080x1600x24' godot --resolution 720x1280 --fixed-fps 24 --audio-driver Dummy --script res://tests/capture.gd
           test -s build/frames/0480.jpg
+          test -s build/loading/shift-096.png
+      - uses: actions/upload-artifact@v6
+        with:
+          name: warehouse-loading
+          path: build/loading/*.png
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v6
         with:
           name: warehouse-footage
           path: build/frames/*.jpg
           if-no-files-found: error
           retention-days: 2
+
+  regression:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[android-regression]')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - code: 17
+            candidate: edfc2fdf1462699ef177a47ad63f57dc82e0fb46
+            previous: 305befea157c5fcd479b1ebcd557c3d81fb5936d
+          - code: 19
+            candidate: 565e9191579ecd031f4a8b23fe625798edbf4bf5
+            previous: 9627b7f0db98a2b949551553f9c4167e0d53aef2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: cp tests/android_smoke.sh "$RUNNER_TEMP/current.sh"
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ matrix.candidate }}
+          persist-credentials: false
+      - name: Apply the current emulator boot setup to the historical test
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          source = (Path(os.environ['RUNNER_TEMP']) / 'current.sh').read_text()
+          script = Path('tests/android_smoke.sh')
+          old = script.read_text()
+          for first, last in [('adb start-server','emulator -avd'),('wait_for_color() {','receive() {')]:
+              old = old[:old.index(first)] + source[source.index(first):source.index(last)] + old[old.index(last):]
+          pre,post = old.split('capture upgraded-board',1)
+          script.write_text(pre + 'capture upgraded-board' + post.replace('115 911 ffcd68','115 911 234658'))
+          PY
+
+      - name: Check out the corresponding baseline for the upgrade test
+        if: github.event_name == 'push'
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ matrix.previous }}
+          path: .baseline
+          persist-credentials: false
+
+      - name: Install official Godot
+        run: |
+          cd "$RUNNER_TEMP"
+          url="https://github.com/godotengine/godot-builds/releases/download/$GODOT_VERSION-stable"
+          editor="Godot_v$GODOT_VERSION-stable_linux.x86_64"
+          curl -fsSLO --retry 3 "$url/$editor.zip"
+          curl -fsSLO --retry 3 "$url/SHA512-SUMS.txt"
+          grep -F " $editor.zip" SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$editor.zip"
+          mv "$editor" godot
+          chmod +x godot
+          ./godot --version
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Import, launch scene and test rules
+        run: bash tests/check.sh
+
+      - name: Build baseline and candidate with the same temporary test key
+        if: github.event_name == 'push'
+        run: bash tests/android_build.sh
+
+      - name: Check first run and in-place update on Android
+        if: github.event_name == 'push'
+        run: bash tests/android_smoke.sh
+
+      - name: Save emulator screenshots
+        if: always() && github.event_name == 'push'
+        uses: actions/upload-artifact@v6
+        with:
+          name: warehouse-screens-${{ matrix.code }}
+          path: build/screens/*.png
+          retention-days: 7

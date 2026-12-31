@@ -29,7 +29,7 @@ func _run() -> void:
 		depot_rewards, depot_controls, depot_migration, cargo_types,
 		new_mechanics, new_pages, training, audio_controls, warehouse_upgrade,
 		delivery_maps, weekly_rewards, route_saves, route_controls, move_records,
-		express_rules, express_saves, express_controls, scotch_trails, scotch_album, cat_and_drag, home_shop, mischief_test, journal_test, celebration_test, mixer_test, balance_model, accessibility_test,
+		express_rules, express_saves, express_controls, scotch_trails, scotch_album, cat_and_drag, home_shop, mischief_test, journal_test, celebration_test, mixer_test, balance_model, accessibility_test, packing_test,
 	]
 	for test in cases:
 		var before := failures
@@ -1626,5 +1626,56 @@ func accessibility_test() -> bool:
 	for dims in [Vector2(720,1280),Vector2(720,1600),Vector2(960,1280)]:
 		v.size = dims
 		check(Rect2(Vector2.ZERO,dims).encloses(Rect2(v.origin(),Vector2(720,1280))),"safe canvas")
+	v.free()
+	return true
+
+
+func packing_test() -> bool:
+	var v = Main.instantiate()
+	v.save_path = ""
+	root.add_child(v)
+	for n in range(34,100):
+		v.campaign.cleared = n
+		v.campaign.select(n)
+		for j in 5:
+			if not arrange(v.shift):
+				return false
+			if v.Packing.required(n,j):
+				for route in [0,2]:
+					tap(v,v.ACTION)
+					check(v.loading_truck and v.shift.completed==j,"manifest precedes shipping")
+					if not v.loadout.route_chosen:
+						tap(v,v.load_button(route))
+					if not v.loadout.returned:
+						tap(v,v.UNWRAP)
+					tap(v,v.UNWRAP)
+					if v.loadout.tier>=5:
+						tap(v,v.load_button(2))
+						check(v.loadout.robot_used,"robot assists")
+					tap(v,v.load_button(1))
+					tap(v,v.bay_rect(v.loadout.hint))
+					var restored = v.Packing.new()
+					var batch := []
+					for cell in v.shift.selected:
+						batch.append(v.shift.board[cell])
+					restored.begin(n,j,batch)
+					check(restored.resume(JSON.parse_string(JSON.stringify(v.campaign.loading))) and restored.placed==v.loadout.placed,"restore loading")
+					tap(v,v.load_button(0))
+					for k in 6:
+						if v.loadout.done():
+							break
+						var i = v.loadout.solve(v.loadout.placed)
+						if i < 0:
+							return false
+						tap(v,v.bay_rect(i))
+					check(v.loadout.done(),"all six parcels fit")
+					if route==0:
+						v.go_back()
+						check(v.shift.completed==j and not v.loading_truck,"cancel retains goods")
+					else:
+						tap(v,v.load_button(1))
+						check(v.shift.completed==j+1 and not v.loading_truck,"dispatch one order")
+			elif not v.campaign.send():
+				return false
 	v.free()
 	return true
