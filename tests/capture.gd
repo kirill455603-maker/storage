@@ -2,117 +2,112 @@ extends SceneTree
 
 var view
 var frame := 0
+var dry := DisplayServer.get_name() == "headless"
 
-
-func _initialize() -> void:
+func _initialize():
 	call_deferred("record")
 
-
-func record() -> void:
-	root.size = Vector2i(720,1280)
-	view = preload("res://game/main.tscn").instantiate()
-	view.save_path = "user://capture-%d.json" % Time.get_ticks_usec()
-	root.add_child(view)
-	await process_frame
-	await frames(36)
-	await drag(view.center(view.Shift.INTAKE),view.center(5))
-	await frames(24)
-	await tap(view.ACTION)
-	await frames(31)
-	await drag(view.center(15),view.center(12))
-	await drag(view.center(view.Shift.INTAKE),view.center(14))
-	await tap(view.ACTION)
-	await frames(29)
-	for index in [6,11,12,13]:
-		await drag(view.center(view.Shift.INTAKE),view.center(index))
-	await tap(view.ACTION)
-	await frames(48)
-	await tap(view.PORTRAIT)
-	await tap(view.PET)
-	await frames(45)
-	await tap(view.BACK)
-	for i in 2:
-		while view.shift.selected.is_empty():
-			var hint = view.shift.suggest()
-			assert(not hint.is_empty())
-			view.shift.move(hint[0],hint[1])
-		view._activate(view.Action.SEND)
-	await frames(82)
-	await tap(view.VISIT)
-	await frames(42)
-	await tap(view.HOME_DOOR)
-	await tap(view.category(3))
-	await frames(54)
-	print("Recorded ",frame," frames")
-	view.home = false
-	view.choosing = false
-	view.save_path = ""
-	await truck_frames()
-	for event in [4,5]:
-		view.start_game(event)
-		view.queue_redraw()
-		await RenderingServer.frame_post_draw
-		var still := root.get_texture().get_image()
-		if still.save_png("res://build/loading/event-%d.png" % event) != OK:
-			quit(1)
-			return
-	quit()
-
-
-func frames(n: int) -> void:
-	for i in n:
-		await RenderingServer.frame_post_draw
-		var img := root.get_texture().get_image()
-		assert(img.get_size()==Vector2i(720,1280))
-		var err := img.save_jpg("res://build/frames/%04d.jpg" % frame,0.96)
-		if err != OK:
-			quit(1)
-			return
+func frames(count: int):
+	for i in count:
+		if dry:
+			await process_frame
+		else:
+			await RenderingServer.frame_post_draw
+			var img := root.get_texture().get_image()
+			if img.save_jpg("res://build/frames/%04d.jpg" % frame, 0.94) != OK:
+				quit(1)
+				return
 		frame += 1
 
-
-func tap(r: Rect2) -> void:
-	view._press(0,r.get_center(),true,false)
-	await frames(3)
-	view._press(0,r.get_center(),false,false)
-	await frames(3)
-
-
-func drag(a: Vector2,b: Vector2) -> void:
+func drag(from: int, to: int):
+	var a: Vector2 = view.center(from)
+	var b: Vector2 = view.center(to)
 	view._press(0,a,true,false)
-	for i in 13:
-		view._drag(a.lerp(b,smoothstep(0,12,i)))
+	for i in 28:
+		view._drag(a.lerp(b,smoothstep(0,27,i)))
 		await frames(1)
+	await frames(8)
 	view._press(0,b,false,false)
-	await frames(6)
+	await frames(20)
 
+func tap(pos: Vector2):
+	view._press(0,pos,true,false)
+	await frames(3)
+	view._press(0,pos,false,false)
+	await frames(17)
 
-func truck_frames() -> void:
-	for n in preload("res://game/packing.gd").INTRO:
+func pick(source: int, aim: Vector2) -> int:
+	var g = view.shift
+	var best := -1
+	var score := INF
+	for target in g.board.size():
+		if source == target or not g.can_move(source,target):
+			continue
+		var cells = g.destinations(target,g.bundle) if source == view.Shift.INTAKE else g.translated(source,target)
+		var avg := Vector2.ZERO
+		var cost := 0.0
+		for cell in cells:
+			avg += view.center(cell)
+			if cell in g.layout.get("rotor",[]):
+				cost += 1000
+		avg /= cells.size()
+		cost += avg.distance_to(aim)
+		if cost < score:
+			score = cost
+			best = target
+	return best
+
+func record():
+	root.size = Vector2i(720,1280)
+	for rank in 7:
+		view = preload("res://game/main.tscn").instantiate()
+		view.save_path = ""
+		root.add_child(view)
+		var n = view.Campaign.Depot.MILESTONES[rank]
 		view.campaign.cleared = n
 		view.campaign.select(n)
-		for j in 2:
-			for k in 80:
-				if not view.shift.selected.is_empty():
-					break
-				var step = view.shift.suggest()
-				if step.is_empty() or not view.shift.move(step[0],step[1]):
-					quit(1)
-					return
-			if j==0:
-				view.campaign.send()
-		view.open_truck()
-		if not view.loadout.route_chosen:
-			view.change_load(722)
-		if not view.loadout.returned:
-			view.change_load(701)
-		view.change_load(701)
-		for k in 3:
-			view.change_load(710+view.loadout.solve(view.loadout.placed))
+		view.shift.expand_to(rank)
+		view.queue_redraw()
+		await frames(18)
+		var intake = view.Shift.INTAKE
+		if rank == 0:
+			await drag(intake,5)
+			await tap(view.ACTION.get_center())
+			await frames(62)
+		else:
+			await tap(view.center(intake))
+			var target = pick(intake, Vector2(430,695))
+			print("Stage ",rank," shape=",view.shift.bundle," target=",target)
+			if target < 0:
+				quit(1)
+				return
+			await drag(intake,target)
+			var next = pick(intake, Vector2(235,805))
+			if rank in [1,3,6] and not view.shift.pallet_at(target).is_empty():
+				var dest = pick(target,Vector2(190,780))
+				if dest >= 0:
+					await drag(target,dest)
+				else:
+					await drag(intake,next)
+			elif next >= 0:
+				await drag(intake,next)
+			else:
+				await tap(view.center(target))
+				await frames(36)
+			await frames(6)
+			print("Pallets ",view.shift.pallets," received ",view.shift.cursor," moves ",view.shift.moves)
+		print("End frame ",frame)
+		view.free()
+	if not dry:
+		view = preload("res://game/main.tscn").instantiate()
+		view.save_path = ""
+		root.add_child(view)
+		view.campaign.cleared = 95
+		view.campaign.select(95)
+		view.shift.expand_to(6)
 		view.queue_redraw()
 		await RenderingServer.frame_post_draw
-		var img := root.get_texture().get_image()
-		if img.save_png("res://build/loading/shift-%03d.png" % (n+1)) != OK:
-			quit(1)
-			return
-		view.loading_truck = false
+		root.get_texture().get_image().save_png("res://build/loading/shift-096.png")
+		view.free()
+	await create_timer(1.0).timeout
+	quit()
