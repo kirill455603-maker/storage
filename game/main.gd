@@ -305,7 +305,102 @@ func slot_at(pos: Vector2) -> int:
 	return NONE
 
 
+const RUN_OK := Rect2(86,804,548,95)
+const RUN_ALT := Rect2(86,924,548,87)
+const RUN_BADGE := Rect2(218,128,272,66)
+const WAVE_NAMES := ["Передышка","Разгон","Поток","Час пик","Финал волны"]
+var run_sheet := false
+
+
+func _offer_priority() -> bool:
+	return campaign.current == campaign.cleared and shift.can_expedite()
+
+
+func _run_visible() -> bool:
+	return not (choosing or helping or loading_truck or diary or playing or home or album or collection) and practice == null and shift.route_cost > 0
+
+
+func _run_badge() -> void:
+	var left := maxi(0,shift.remaining())
+	var color := PAINT[0] if left <= 3 else GOLD if shift.priority else MINT
+	panel(RUN_BADGE,INK,16)
+	bolt(Vector2(241,159),color,0.86)
+	label_at("Энергия",260,154,21,PAPER,103)
+	label_at("%d / %d" % [left,shift.energy_limit()],361,154,22,color,124)
+	var detail: String = Shift.RULES[shift.tariff()] + (" −1" if shift.tariff() == 0 else " −2")
+	if shift.charged():
+		detail += " · Обмен"
+	label_at(detail,236,177,17,PAPER,239)
+	panel(Rect2(234,182,240,6),Color("#38566b"),3)
+	if left > 0:
+		panel(Rect2(234,182,maxf(5,240.0*left/shift.energy_limit()),6),color,3)
+
+
+func _run_strip() -> void:
+	panel(INVITE, INK, 16)
+	for i in 5:
+		var h := 9 + i*6
+		panel(Rect2(69+i*12,313-h,8,h), GOLD if i <= shift.wave_step() else Color("#375566"),3)
+	if shift.level == 3 and shift.completed == 1:
+		label_at("Успейте собрать до разрядки   ›",138,305,23,GOLD,518)
+	elif _offer_priority():
+		label_at("Рискнуть ради +%d монет?   ›" % Campaign.PRIORITY_PAY,141,305,24,GOLD,510)
+	else:
+		var name: String = "Срочный рейс" if shift.priority else WAVE_NAMES[shift.wave_step()]
+		var price := 1 if shift.tariff() == Shift.Tariff.STANDARD else 2
+		label_at("%s   ·   %s −%d   ›" % [name,Shift.RULES[shift.tariff()],price],135,305,23,PAPER,518)
+
+
+func _run_dialog() -> void:
+	var failed := shift.lost()
+	var accent := PAINT[0] if failed else GOLD if shift.priority else MINT
+	draw_rect(Rect2(0,0,720,1280),Color(0.01,0.05,0.10,0.84))
+	panel(Rect2(42,220,636,842),Color("#15374a"),32,accent,4)
+	panel(Rect2(75,253,570,80),INK,24)
+	truck(Vector2(132,294),accent,INK)
+	label_at("СМЕНА %d    /    ЗАКАЗ %d ИЗ 5" % [shift.level+1,shift.completed+1],178,302,26,PAPER,442)
+	var title: String = "Фургон уехал" if failed else WAVE_NAMES[shift.wave_step()]
+	label_at(title,64,406,46,accent,592)
+	if failed:
+		label_at("Энергия закончилась до отправки.",65,470,29,PAPER,590)
+		label_at("Собранные заказы и монеты сохранены.",65,516,25,MUTED,590)
+		panel(Rect2(77,562,566,193),INK,24)
+		label_at("Совет Скотча",95,615,28,GOLD,530)
+		label_at(Shift.TACTICS[shift.tariff()],88,665,25,PAPER,544)
+		var next_limit := shift.normal_limit(shift.retries + 1)
+		var retry_text := "Без премии  ·  Энергия %d" if shift.priority else "Энергия на повтор  ·  %d"
+		label_at(retry_text % next_limit,88,719,24,MINT,544)
+		_button(RUN_OK,"Повторить заказ",true)
+		_button(RUN_ALT,"К списку смен",true)
+		return
+	label_at("Перенос стоит 1 ед. энергии.",70,467,29,PAPER,580)
+	label_at("Поворот и разделение бесплатны.",70,510,25,MUTED,580)
+	label_at("Фигура с приёмки на +3 даёт заряд." if shift.pad_slot != NONE and not shift.boosted else "На последнем ходу ещё можно выиграть.",70,553,25,MUTED,580)
+	var details := ["Все переносы стоят одинаково.", "Цель вне зоны или в запасе стоит 2.",
+			"Перенос с приёмки стоит 2.", "Перенос с поля стоит 2.", "Одиночная коробка стоит 2."]
+	label_at(details[shift.tariff()],65,609,27,GOLD,590)
+	if _offer_priority():
+		label_at("Срочный рейс даст +%d монет." % Campaign.PRIORITY_PAY,75,678,27,PAPER,570)
+		label_at("Одна попытка с запасом %d вместо %d." % [shift.route_cost,shift.energy_limit()],75,727,24,MUTED,570)
+		_button(RUN_OK,"Принять вызов",true)
+		_button(RUN_ALT,"Обычный рейс",true)
+	else:
+		label_at(Shift.TACTICS[shift.tariff()],76,675,25,PAPER,568)
+		label_at("Экспресс  %d / %d   ·   Серия  ×%d" % [shift.moves-shift.order_start,shift.express_limit(),shift.chain()],75,726,25,MINT,570)
+		_button(RUN_OK,"Продолжить",true)
+		_button(RUN_ALT,"Темы склада",true)
+
+
 func _action_at(pos: Vector2) -> int:
+	if _run_visible():
+		if run_sheet or shift.lost():
+			if RUN_OK.has_point(pos):
+				return 741
+			if RUN_ALT.has_point(pos):
+				return 742
+			return NONE
+		if RUN_BADGE.has_point(pos) or (not invitation() and INVITE.has_point(pos)):
+			return 740
 	if loading_truck:
 		return pack_action(pos)
 	if diary:
@@ -510,6 +605,26 @@ func _activate(action: int) -> void:
 		pair_hint.clear()
 	if action != Action.HINT:
 		advice.clear()
+	if action in [740,741,742]:
+		run_sheet = action == 740
+		if action == 740:
+			return
+		if shift.lost():
+			if action == 741:
+				shift.retry()
+				react(1,"Попробуем ещё раз!")
+			else:
+				choosing = true
+				page = floori(shift.level / float(PER_PAGE))
+				tab = Tab.SHIFTS
+		elif _offer_priority():
+			if action == 741:
+				shift.priority = true
+				sound.play("horn")
+		elif action == 742:
+			collection = true
+		_save()
+		return
 	if action == 730:
 		open_truck()
 		sound.play("horn")
@@ -867,7 +982,11 @@ func close_bonus() -> void:
 
 func go_back() -> void:
 	_cancel()
-	if loading_truck:
+	if run_sheet:
+		run_sheet = false
+	elif _run_visible() and shift.lost():
+		_activate(742)
+	elif loading_truck:
 		_activate(700)
 	elif mixing:
 		mixing = false
@@ -1019,6 +1138,8 @@ func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 			_clear_effect()
 			pair_hint.clear()
 		elif pressed_action == NONE:
+			if run_sheet or shift.lost():
+				return
 			var slot := slot_at(pos)
 			if loading_truck or playing or home or album or collection or helping or choosing or shift.finished() or shift.item_at(slot) == Shift.EMPTY:
 				return
@@ -1056,6 +1177,7 @@ func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 				var scanning := shift.needs_scan() and dropped == shift.scanner()
 				var exchange := shift.can_swap(source, dropped)
 				var guided := practice != null
+				var recharging := shift.gives_boost(source,dropped)
 				accepted = (not guided or dropped == LESSON[step][1]) and shift.move(source, dropped)
 				if accepted:
 					_buzz()
@@ -1072,7 +1194,13 @@ func _press(id: int, pos: Vector2, down: bool, canceled: bool) -> void:
 						if _first_order():
 							first_tip = shift.suggest()
 						_save()
-					sound.play("ready" if not shift.selected.is_empty() else ("scan" if scanning else "drop"))
+					if shift.lost():
+						sound.play("return")
+					elif recharging:
+						sound.play("reward")
+						react(1,"Заряд +3!",true)
+					else:
+						sound.play("ready" if not shift.selected.is_empty() else ("scan" if scanning else "drop"))
 				else:
 					sound.play("return")
 				if not accepted:
@@ -1214,6 +1342,13 @@ func _draw() -> void:
 		crate(shift.item_at(landing), Vector2.ZERO, landing in shift.selected)
 		draw_set_transform(origin())
 	_marks()
+	if shift.pad_slot != NONE and not shift.boosted and shift.selected.is_empty():
+		var pad := _local_cell(shift.pad_slot)
+		if shift.board[shift.pad_slot] != NONE:
+			pad += Vector2(-30,-32)
+		panel(Rect2(pad-Vector2(35,24),Vector2(70,48)),MINT,12,INK,3)
+		bolt(pad-Vector2(19,0),INK,0.7)
+		label_at("+3",pad.x-9,pad.y+9,26,INK,44)
 	draw_set_transform(origin())
 	if practice == null:
 		for slot in shift.trail():
@@ -1300,6 +1435,8 @@ func _draw() -> void:
 		crate(shift.item_at(source), Vector2.ZERO)
 		draw_set_transform(origin())
 	_overlay()
+	if run_sheet or shift.lost():
+		_run_dialog()
 
 
 func _training_marks(from_slot: int, to_slot: int) -> void:
@@ -1480,11 +1617,14 @@ func _ticket() -> void:
 		coin(Vector2(553, 160), 20)
 		label_at("+%d" % Economy.ORDER_PAY, 583, 170, 29, INK)
 	else:
-		express_badge()
+		if shift.route_cost > 0:
+			_run_badge()
+		else:
+			express_badge()
 		star(Vector2(515, 146), 14, Color("#df8d26"))
 		label_at("%d / %d" % [shift.moves, shift.target_moves()], 532, 154, 24, INK, 136)
 		coin(Vector2(515, 176), 13)
-		label_at("+%d за заказ" % (Economy.ORDER_PAY + campaign.rank()), 532, 183, 19, INK, 136)
+		label_at("+%d за заказ" % (Economy.ORDER_PAY + campaign.rank() + (Campaign.PRIORITY_PAY if shift.priority else 0)), 532, 183, 19, INK, 136)
 	draw_dashed_line(Vector2(56, 196), Vector2(664, 196), Color("#cdbf9e"), 3, 10)
 	var packed := shift.packed_quantities() if shift.plan_rank > 0 else []
 	var types := need.size() - need.count(0)
@@ -1520,6 +1660,8 @@ func _ticket() -> void:
 		panel(INVITE, INK, 18)
 		paw(Vector2(88,296),16,GOLD)
 		label_at("Помочь Скотчу  ·  40 сек.  ·  +20 монет",112,305,24,GOLD,528)
+	elif shift.route_cost > 0:
+		_run_strip()
 	elif practice == null:
 		next_ticket()
 	else:
@@ -1617,7 +1759,29 @@ func _floor() -> void:
 			hint = "Бонус Скотча · Последнюю на лапку"
 		else:
 			hint = "Бонус Скотча · Соберите заказ на лапках"
-	label_at(hint, 0, 365, 26 if hint.length() > 35 else 30, MINT if ready_to_send else MUTED, 720, false)
+	var tint := MINT if ready_to_send else MUTED
+	if shift.route_cost > 0:
+		var target := slot_at(finger)
+		if source != NONE and source != target and shift.can_move(source,target):
+			var cost := shift.price(source,target)
+			var bonus := Shift.BOOST if shift.gives_boost(source,target) else 0
+			var left := shift.remaining()-cost+bonus
+			hint = "Цена хода  −%d   ·   Останется %d" % [cost,left]
+			if bonus:
+				hint = "Заряд +3   ·   Цена −%d   ·   Останется %d" % [cost,left]
+			if left < 0:
+				hint = "Не хватит энергии! Рейс будет сорван"
+			elif left == 0:
+				hint = "Последний ход! Нужно собрать заказ"
+			tint = PAINT[0] if left <= 0 else GOLD
+		elif ready_to_send and shift.remaining() == 0:
+			hint = "Последний ход! Заказ можно отправить"
+		elif not ready_to_send and shift.remaining() <= 3 and advice.is_empty():
+			hint = "Энергия  %d  ·  Продумайте ход" % shift.remaining()
+			tint = PAINT[0]
+		elif shift.moves == shift.order_start and not ready_to_send and advice.is_empty() and not shift.needs_scan():
+			hint = "Фигура с приёмки на +3 даёт заряд" if shift.pad_slot != NONE else "Нажмите на энергию, чтобы узнать правила"
+	label_at(hint, 0, 365, 26 if hint.length() > 35 else 30, tint, 720, false)
 	panel(Rect2(18, 390, 684, 535), Color("#091c29"), 27)
 	var targets := shift.footprint() if shift.plan_rank > 0 else []
 	var chapter_color: Color = [Color("#396679"),Color("#3a7466"),Color("#795060"),Color("#464c7d"),Color("#327c96"),Color("#906750"),Color("#476681"),Color("#427575"),Color("#86548d"),Color("#987537")][floori(shift.level/10.0)]

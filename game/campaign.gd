@@ -3,7 +3,8 @@ extends RefCounted
 const Shift := preload("res://game/shift.gd")
 const Economy := preload("res://game/economy.gd")
 const Depot := preload("res://game/depot.gd")
-const VERSION := 11
+const VERSION := 12
+const PRIORITY_PAY := 8
 const INKS := [
 	["Мандарин", 0, Color("#ffad55")], ["Мята", 1, Color("#68ffdc")],
 	["Малина", 3, Color("#ff85ac")], ["Лаванда", 9, Color("#cda7ff")],
@@ -73,10 +74,14 @@ func send() -> bool:
 	var opening := current==0 and active.completed==4 and cleared==0
 	var prior := active.print_count()
 	var old_chain := active.best_chain
+	var premium := active.priority and current == cleared and active.completed == 4
 	if not active.send():
 		return false
 	economy.refresh(Economy.today())
 	last_gain = economy.deliver(goods, active.finished(), current == cleared)
+	if premium:
+		last_gain += PRIORITY_PAY
+		economy.coins += PRIORITY_PAY
 	if opening and 9 not in depot.gifts:
 		depot.gifts.append(9)
 		depot.wear[3] = 9
@@ -194,10 +199,11 @@ func snapshot() -> Dictionary:
 	var states := []
 	for i in mini(cleared + 1, COUNT):
 		var g := shifts[i]
-		states.append({"plan_rank": g.plan_rank, "pallets": g.pallets.duplicate(true), "turns": g.turns, "prints": g.prints, "last_slot": g.last_slot, "order_start": g.order_start, "express": g.express.duplicate(),
-				"best_chain": g.best_chain, "swap_used": g.swap_used,
-				"sealed": g.sealed, "scanned": g.scanned, "moves": g.moves, "hints": g.hints, "completed": g.completed, "cursor": g.cursor,
-				"reserve": g.reserve, "board": g.board.duplicate()})
+		var data := g.state()
+		if g.route_cost > 0:
+			data.run = {"start":g.checkpoint.duplicate(true), "cost":g.route_cost, "pad":g.pad_slot, "boosted":g.boosted,
+					"spent":g.spent, "retries":g.retries, "priority":g.priority}
+		states.append(data)
 	return {"loading":loading.duplicate(true),"reduced":reduced,"effects":effects,"levels":levels.duplicate(),"journal": journal.snapshot(), "helped": helped.duplicate(), "haptics": haptics, "ink": ink, "version": VERSION, "theme": theme, "music": music, "sounds": sounds, "trained": trained,
 			 "depot": depot.snapshot(), "economy": economy.snapshot(), "gold_theme": gold_theme, "best": best.duplicate(), "fewest": fewest.duplicate(), "current": current, "cleared": cleared, "shifts": states}
 
@@ -310,14 +316,43 @@ static func _read_shift(g: Shift, data: Variant, version := 6) -> bool:
 		return false
 	if g.finished() and g.order_start != g.moves:
 		return false
-	return not g.swap_used or (not g.finished() and streak >= 2 and g.moves > g.order_start)
+	if g.swap_used and (g.finished() or streak < 2 or g.moves <= g.order_start):
+		return false
+	if version < 12 or not data.has("run"):
+		return true
+	var run = data.run
+	if not run is Dictionary or not run.get("start") is Dictionary or g.finished() or g.level < 3 or g.plan_rank == 0 or g.completed == 0:
+		return false
+	if not _integer(run.get("cost"),1,400) or not _integer(run.get("spent"),0,2000) or not _integer(run.get("retries"),0,3):
+		return false
+	if not run.get("priority") is bool or (run.priority and (g.completed != 4 or run.retries > 0)):
+		return false
+	var attempts := g.moves - g.order_start
+	if run.spent < attempts or run.spent > attempts*2:
+		return false
+	var base := Shift.new(g.level)
+	base.expand_to(g.rank,false)
+	if not _read_shift(base,g.run_start(run.start),11) or base.cursor > g.cursor:
+		return false
+	if not _integer(run.get("pad"),-1,g.board.size()-1) or not run.get("boosted") is bool:
+		return false
+	if run.pad in g.layout.blocked or (run.boosted and (run.pad < 0 or base.cursor >= g.cursor)):
+		return false
+	g.pad_slot = int(run.pad)
+	g.boosted = run.boosted
+	g.checkpoint = base.inventory()
+	g.route_cost = int(run.cost)
+	g.spent = int(run.spent)
+	g.retries = int(run.retries)
+	g.priority = run.priority
+	return g.remaining() >= -1
 
 
 func restore(data: Variant) -> bool:
 	if not data is Dictionary or not _integer(data.get("version"), 1, VERSION):
 		return false
 	var old := int(data.version) < 3
-	var saved_count: int = [0, OLD_COUNT, OLD_COUNT, 16, 24, 34, 34, 34, 34, COUNT, COUNT, COUNT][int(data.version)]
+	var saved_count: int = [0, OLD_COUNT, OLD_COUNT, 16, 24, 34, 34, 34, 34, COUNT, COUNT, COUNT, COUNT][int(data.version)]
 	for key in ["music", "sounds", "trained", "haptics", "effects", "reduced"]:
 		if not data.get(key, true) is bool:
 			return false

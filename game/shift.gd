@@ -485,6 +485,174 @@ func _make_plan(size: Vector2i) -> Dictionary:
 	return data
 
 
+# The first order is a breather. Each five-shift wave tightens the margin;
+# a later chapter starts with slightly less slack than the previous one.
+enum Tariff { STANDARD, OUTSIDE, INCOMING, HANDLING, SINGLE }
+const RULES := ["Любой перенос", "Вне зоны", "С приёмки", "Перенос с поля", "По одной коробке"]
+const TACTICS := [
+	"Ставьте целую фигуру сразу в зону.",
+	"Сначала освободите место в зоне.",
+	"Соберите нужное из запаса на поле.",
+	"Ставьте груз сразу на нужный адрес.",
+	"Сохраняйте связки до последнего хода."
+]
+var checkpoint := {}
+var route_cost := 0
+var spent := 0
+var retries := 0
+var priority := false
+const BOOST := 3
+var pad_slot := EMPTY
+var boosted := false
+
+
+func wave_step() -> int:
+	return level % 5
+
+
+func tariff() -> int:
+	if level < 5 or completed <= 1:
+		return Tariff.STANDARD
+	var choices := mini(4, 1 + floori(level / 5.0))
+	return 1 + (level + completed - 2) % choices
+
+
+func price(source: int, target: int) -> int:
+	if source == target:
+		return 0
+	match tariff():
+		Tariff.OUTSIDE:
+			return 1 if target in route() else 2
+		Tariff.INCOMING:
+			return 2 if source == INTAKE else 1
+		Tariff.HANDLING:
+			return 2 if source < board.size() else 1
+		Tariff.SINGLE:
+			var linked := bundle.size() > 1 and target != RESERVE if source == INTAKE else not pallet_at(source).is_empty()
+			return 1 if linked else 2
+	return 1
+
+
+func _find_pad() -> int:
+	if level < 7 or completed < 2 or bundle.size() < 2:
+		return EMPTY
+	var zone := route()
+	for i in board.size():
+		var target := (level*7 + completed*11 + i) % board.size()
+		if target in zone or target in layout.get("rotor",[]) or target in [scanner(),layout.get("seal",EMPTY)]:
+			continue
+		if not destinations(target,bundle).is_empty():
+			return target
+	return EMPTY
+
+
+func gives_boost(source: int, target: int) -> bool:
+	return pad_slot != EMPTY and not boosted and source == INTAKE and bundle.size() > 1 \
+			and pad_slot in destinations(target,bundle)
+
+
+func margin_percent() -> int:
+	var slack: int = [68, 61, 50, 36, 20][wave_step()]
+	return slack + [0, 30, 21, 12, 0][completed] - floori(level / 10.0)*2
+
+
+func energy_limit() -> int:
+	if route_cost == 0:
+		return 0
+	return (route_cost if priority else normal_limit(retries)) + (BOOST if boosted else 0)
+
+
+func normal_limit(attempt: int) -> int:
+	var cushion := maxi(4, ceili(route_cost * margin_percent() / 100.0))
+	return route_cost + cushion + mini(attempt,3) * maxi(4, ceili(route_cost * 0.2))
+
+
+func remaining() -> int:
+	return energy_limit() - spent
+
+
+func lost() -> bool:
+	return route_cost > 0 and (remaining() < 0 or (remaining() == 0 and selected.is_empty()))
+
+
+func can_expedite() -> bool:
+	return route_cost > 0 and completed == 4 and retries == 0 and spent == 0 and not priority
+
+
+func _clear_run() -> void:
+	checkpoint = {}
+	pad_slot = EMPTY
+	boosted = false
+	route_cost = 0
+	spent = 0
+	retries = 0
+	priority = false
+
+
+func _start_run() -> void:
+	_clear_run()
+	if finished() or level < 3 or plan_rank == 0 or completed == 0 or not selected.is_empty():
+		return
+	# Simulate a legal route on an isolated copy. The limit depends on stock
+	# left by the player, including the reserve, rotor and linked pallets.
+	var trial = get_script().new(level)
+	trial.expand_to(rank, false)
+	trial.set_plan(plan_rank)
+	trial.restore(state())
+	var cost := 0
+	for i in 200:
+		if not trial.selected.is_empty():
+			route_cost = cost
+			checkpoint = inventory()
+			pad_slot = _find_pad()
+			return
+		var step: Array = trial.suggest()
+		if step.is_empty():
+			return
+		cost += trial.price(step[0],step[1])
+		if not trial.move(step[0],step[1]):
+			return
+	# A run without a verified route stays unrestricted.
+
+
+func inventory() -> Dictionary:
+	return {"board":board.duplicate(), "reserve":reserve, "cursor":cursor,
+			"pallets":pallets.duplicate(true), "turns":turns}
+
+
+func state() -> Dictionary:
+	var data := inventory()
+	data.merge({"plan_rank":plan_rank, "prints":prints, "last_slot":last_slot,
+			"order_start":order_start, "express":express.duplicate(), "best_chain":best_chain,
+			"swap_used":swap_used, "sealed":sealed, "scanned":scanned, "moves":moves,
+			"hints":hints, "completed":completed})
+	return data
+
+
+func run_start(stock: Dictionary) -> Dictionary:
+	var data := state()
+	for key in ["board","reserve","cursor","pallets","turns"]:
+		data[key] = stock.get(key)
+	data.moves = order_start
+	data.last_slot = EMPTY
+	data.scanned = false
+	data.sealed = false
+	data.swap_used = false
+	return data
+
+
+func retry() -> bool:
+	if not lost():
+		return false
+	var start := run_start(checkpoint)
+	restore(start)
+	boosted = false
+	retries = mini(3,retries+1)
+	priority = false
+	spent = 0
+	return true
+
+
 func _init(index := 0) -> void:
 	level = index
 	reset()
@@ -498,6 +666,9 @@ func expand_to(value: int, fresh := true) -> void:
 	if fresh and moves == 0 and completed == 0 and cursor == 0:
 		reset()
 		return
+	if not checkpoint.is_empty():
+		while checkpoint.board.size() < dimensions.x * dimensions.y:
+			checkpoint.board.append(EMPTY)
 	while board.size() < dimensions.x * dimensions.y:
 		board.append(EMPTY)
 	for step in history:
@@ -574,6 +745,7 @@ func _next_bundle() -> Array:
 
 
 func reset() -> void:
+	_clear_run()
 	set_plan(rank)
 	turns = 0
 	pallets.clear()
@@ -644,6 +816,8 @@ func intake_full() -> bool:
 
 
 func can_move(source: int, target: int) -> bool:
+	if lost() or (route_cost > 0 and remaining() == 0):
+		return false
 	if not pallet_at(source).is_empty():
 		return not finished() and (source == target or not translated(source, target).is_empty())
 	if source == INTAKE and target != RESERVE and bundle.size() > 1:
@@ -683,11 +857,13 @@ func can_swap(a: int, b: int) -> bool:
 
 func move(source: int, target: int) -> bool:
 	# Commit only on drop. A cancelled drag does not change the queue or board.
+	if lost():
+		return false
 	if source == INTAKE and target == INTAKE:
 		return not finished() and rotate_intake()
 	if not can_move(source, target):
 		return false
-	history.append({"pallets": pallets.duplicate(true), "turns": turns, "moves": moves, "last_slot": last_slot, "board": board.duplicate(), "reserve": reserve, "cursor": cursor,
+	history.append({"boosted":boosted, "spent":spent, "pallets": pallets.duplicate(true), "turns": turns, "moves": moves, "last_slot": last_slot, "board": board.duplicate(), "reserve": reserve, "cursor": cursor,
 			"scanned": scanned, "sealed": sealed, "swap_used": swap_used})
 	if history.size() > undo_limit:
 		history.pop_front()
@@ -695,6 +871,10 @@ func move(source: int, target: int) -> bool:
 	if not moving.is_empty() and source == target:
 		pallets.erase(moving)
 		return true
+	if route_cost > 0:
+		spent += price(source,target)
+		if gives_boost(source,target):
+			boosted = true
 	last_slot = landing_slot(source, target)
 	moves += 1
 	var item := item_at(source)
@@ -757,7 +937,7 @@ func _unpack_touching(slots: Array) -> void:
 
 
 func send() -> bool:
-	if selected.is_empty():
+	if lost() or selected.is_empty():
 		return false
 	if trail_ready():
 		prints |= 1 << (completed - 2)
@@ -774,11 +954,12 @@ func send() -> bool:
 	swap_used = false
 	completed += 1
 	_refresh_selection()
+	_start_run()
 	return true
 
 
 func undo() -> bool:
-	if history.is_empty():
+	if lost() or history.is_empty():
 		return false
 	var last: Dictionary = history.pop_back()
 	last_slot = last.last_slot
@@ -788,6 +969,8 @@ func undo() -> bool:
 	sealed = last.sealed
 	swap_used = last.swap_used
 	scanned = last.scanned
+	boosted = last.boosted
+	spent = last.spent
 	moves = last.moves
 	turns = last.turns
 	pallets = last.pallets
@@ -973,7 +1156,7 @@ func _refresh_selection() -> void:
 # A fixed target makes repeated hints converge even if every floor slot is
 # occupied. Only offer ordinary moves, never change the inventory here.
 func suggest() -> Array[int]:
-	if not selected.is_empty() or finished():
+	if lost() or not selected.is_empty() or finished():
 		return []
 	if not pallets.is_empty():
 		var cell: int = pallets[0][0]

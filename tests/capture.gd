@@ -57,6 +57,7 @@ func record() -> void:
 		if floor_image.save_png("res://build/loading/floor-%03d.png" % (n+1)) != OK:
 			quit(1)
 			return
+	await risk_frames()
 	await truck_frames()
 	for event in [4,5]:
 		view.start_game(event)
@@ -127,3 +128,58 @@ func truck_frames() -> void:
 			quit(1)
 			return
 		view.loading_truck = false
+
+
+func risk_frame(name: String) -> void:
+	view.queue_redraw()
+	await RenderingServer.frame_post_draw
+	var img := root.get_texture().get_image()
+	if img.save_png("res://build/loading/risk-%s.png" % name) != OK:
+		quit(1)
+
+
+func risk_frames() -> void:
+	view.campaign.cleared = 9
+	view.campaign.select(9)
+	var g = view.shift
+	g.expand_to(view.campaign.rank())
+	for i in 4:
+		for j in 150:
+			if not g.selected.is_empty():
+				break
+			var step = g.suggest()
+			if step.is_empty() or not g.move(step[0],step[1]):
+				quit(1)
+				return
+		if not view.campaign.send():
+			quit(1)
+			return
+	await risk_frame("offer")
+	view._activate(740)
+	await risk_frame("rules")
+	view._activate(741)
+	if g.pad_slot >= 0:
+		view._press(0,view.center(view.Shift.INTAKE),true,false)
+		view._drag(view.center(g.pad_slot))
+		await risk_frame("charge")
+		view._cancel()
+	for i in 200:
+		if g.lost():
+			break
+		if g.reserve != view.Shift.EMPTY:
+			g.move(view.Shift.RESERVE,g._free_except(view.Shift.EMPTY))
+		elif not g.pallets.is_empty():
+			var slot: int = g.pallets[0][0]
+			g.move(slot,slot)
+		elif g.board.count(view.Shift.EMPTY) == g.board.size():
+			g.move(view.Shift.INTAKE,view.Shift.RESERVE)
+		else:
+			for slot in g.board.size():
+				if g.move(slot,view.Shift.RESERVE):
+					break
+	if not g.lost():
+		quit(1)
+		return
+	await risk_frame("loss")
+	view._activate(741)
+	await risk_frame("retry")

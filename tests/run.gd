@@ -20,7 +20,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var cases := [
-		whole_floor, growing_floor, growing_hints, first_impression, movement, invalid_drop, reserve_capacity, topology, exact_group,
+		wave_pressure, risk_controls, whole_floor, growing_floor, growing_hints, first_impression, movement, invalid_drop, reserve_capacity, topology, exact_group,
 		consistent_dispatch, restart, full_shift, input_events,
 		campaign_playthrough, saved_game, recovery, shift_menu,
 		dock_rules, hint_playthrough, undo_and_records, old_save, rewarded_ads, help_and_controls,
@@ -215,6 +215,19 @@ const AREAS := [
 
 
 func arrange(g: Shift, follow := false) -> bool:
+	if g.route_cost > 0:
+		for i in 200:
+			if not g.selected.is_empty():
+				if follow and not g.trail().is_empty() and not g.trail_ready():
+					var paw: int = g.trail()[0]
+					if not g.pallet_at(paw).is_empty():
+						g.move(paw,paw)
+					return g.move(paw,HOLD) and g.move(HOLD,paw)
+				return true
+			var step := g.suggest()
+			if step.is_empty() or not g.move(step[0],step[1]):
+				return false
+		return false
 	while not g.intake_full() and g.item_at(IN) != EMPTY:
 		var before := g.cursor
 		for slot in g.board.size():
@@ -1338,8 +1351,10 @@ func scotch_trails() -> bool:
 			else:
 				if g.stencil():
 					var slot: int = g.trail()[0]
-					check(g.move(slot, HOLD) and g.move(HOLD, slot), "last paw")
-					check(g.undo() and not g.trail_ready() and g.move(HOLD, slot), "undo last paw")
+					if not g.trail_ready():
+						check(g.move(slot, HOLD) and g.move(HOLD, slot), "last paw")
+					if g.route_cost == 0 or g.remaining() >= 4:
+						check(g.move(slot,HOLD) and g.move(HOLD,slot) and g.undo() and not g.trail_ready() and g.move(HOLD,slot), "undo last paw")
 				else:
 					check(not Shift.find_group(g.board, g.order(), g.dock(), g.footprint().back() if g.dual() else EMPTY).is_empty(), "legal paw group")
 				check(g.trail_ready(), "paw shift %d order %d" % [i + 1, j + 1])
@@ -1848,6 +1863,8 @@ func growing_hints() -> bool:
 		var g := Shift.new(i)
 		g.expand_to(Campaign.Depot.rank_for(i))
 		for j in 5:
+			if i >= 3 and j > 0:
+				check(g.route_cost > 0 or not g.selected.is_empty(), "verified energy budget %d/%d" % [i+1,j+1])
 			for n in 100:
 				if not g.selected.is_empty():
 					break
@@ -1919,4 +1936,129 @@ func whole_floor() -> bool:
 	check(copy.active.board == old.board and copy.active.pallets == old.pallets and copy.active.plan_rank == 0, "keep active pallet")
 	copy.active.reset()
 	check(copy.active.plan_rank == 1 and copy.active.layout.queue.size() == 26, "new plan after restart")
+	return true
+
+
+func play_order(g: Shift) -> bool:
+	for i in 200:
+		if not g.selected.is_empty():
+			return true
+		var move := g.suggest()
+		if move.is_empty() or not g.move(move[0],move[1]):
+			return false
+	return false
+
+
+func wave_pressure() -> bool:
+	var game := Campaign.new()
+	var tariffs := {}
+	var active_count := 0
+	var pads := 0
+	for level in Campaign.COUNT:
+		game.select(level)
+		var g := game.active
+		check(g.route_cost == 0,"open each shift without time pressure")
+		for order_id in 5:
+			if level >= 3 and order_id > 0:
+				check(g.route_cost > 0, "route verified before limiting energy")
+				active_count += 1
+				tariffs[g.tariff()] = true
+				if g.pad_slot != EMPTY:
+					pads += 1
+					check(g.gives_boost(IN,g.pad_slot) and g.pad_slot not in g.route(),"bonus reachable outside target")
+				if order_id == 4:
+					g.priority = true
+			if not play_order(g):
+				return false
+			if g.priority:
+				check(g.remaining() >= 0 and not g.lost(),"last energy may complete order")
+			var premium := g.priority
+			var rank := game.rank()
+			if not game.send():
+				return false
+			if premium:
+				check(game.last_gain == Campaign.Economy.ORDER_PAY + Campaign.Economy.FIRST_PAY + rank + Campaign.PRIORITY_PAY,"premium paid once")
+	check(active_count == 388 and tariffs.size() == 5 and pads > 200,"all risk rules exercised")
+	for level in range(5,100):
+		var g := Shift.new(level)
+		g.completed = 4
+		var prev := Shift.new(level-1)
+		prev.completed = 4
+		check((g.margin_percent() > prev.margin_percent()) == (level%5 == 0), "recovery every fifth shift")
+		if level >= 10:
+			var older := Shift.new(level-10)
+			older.completed = 4
+			check(g.margin_percent() < older.margin_percent(), "higher chapter pressure")
+	return true
+
+
+func risk_controls() -> bool:
+	var v = Main.instantiate()
+	v.save_path = ""
+	root.add_child(v)
+	var game: Campaign = v.campaign
+	for i in 8:
+		game.select(i)
+		for j in (2 if i==7 else 5):
+			if not play_order(game.active) or not game.send():
+				return false
+	var g := game.active
+	var pad := g.pad_slot
+	var baseline := g.energy_limit()
+	var old := g.inventory()
+	check(pad != EMPTY and not g.move(IN,-1) and g.spent == 0,"miss is free")
+	var price := g.price(IN,pad)
+	check(g.move(IN,pad) and g.boosted and g.remaining() == baseline+3-price,"recharge on intake")
+	var copy := Campaign.new()
+	check(copy.restore(JSON.parse_string(JSON.stringify(game.snapshot()))) and copy.active.boosted and copy.active.remaining()==g.remaining(),"recharge persists")
+	check(g.undo() and not g.boosted and g.inventory()==old and g.spent==0,"undo returns energy and pad")
+	for j in 2:
+		if not play_order(g) or not game.send():
+			return false
+	check(g.can_expedite(),"offer before final order")
+	tap(v,v.INVITE)
+	check(v.run_sheet,"open risk briefing")
+	tap(v,v.RUN_OK)
+	check(g.priority and g.energy_limit()==g.route_cost,"accept tight budget")
+	var winning := game.snapshot()
+	var start := g.inventory()
+	var coins := game.economy.coins
+	var steps := g.moves
+	for i in 200:
+		if g.lost():
+			break
+		var step := g.suggest()
+		if step.is_empty():
+			return false
+		if not g.pallets.is_empty() or g.board.count(EMPTY)==g.board.size():
+			if not g.move(step[0],step[1]):
+				return false
+			continue
+		var slot := g.board.find(EMPTY)
+		for cell in g.board.size():
+			if g.can_move(cell,HOLD):
+				slot = cell
+				break
+		if g.reserve != EMPTY:
+			slot = g._free_except(EMPTY)
+			if not g.move(HOLD,slot):
+				return false
+		elif not g.move(slot,HOLD):
+			return false
+	check(g.lost() and not game.send() and not g.undo() and not g.move(IN,HOLD),"defeat blocks play and payment")
+	check(game.restore(JSON.parse_string(JSON.stringify(game.snapshot()))) and game.active.lost(),"defeat persists across restart")
+	var broken := game.snapshot()
+	broken.shifts[7].run.start.cursor = -1
+	check(not copy.restore(broken),"validate retry inventory")
+	tap(v,v.RUN_ALT)
+	check(v.choosing,"can leave after defeat")
+	tap(v,v.BACK)
+	tap(v,v.RUN_OK)
+	g = game.active
+	check(not g.lost() and not g.priority and g.retries == 1 and g.remaining() > g.route_cost,"retry with relief")
+	check(g.inventory()==start and g.completed==4 and g.moves==steps and game.economy.coins==coins,"restore only this order")
+	check(play_order(g) and game.send() and game.last_gain==Campaign.Economy.ORDER_PAY+Campaign.Economy.FIRST_PAY+2,"no lost premium")
+	check(copy.restore(winning) and play_order(copy.active) and copy.active.remaining()==0 and copy.send(),"dispatch on last unit")
+	check(copy.economy.coins == game.economy.coins+Campaign.PRIORITY_PAY,"premium difference")
+	v.free()
 	return true
